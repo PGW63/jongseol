@@ -1,7 +1,7 @@
 """Subtask 완료 판정 MLP (아키텍처 B-3). 학습(train_mlp.py)과 추론(client.py, infer_mlp.py)이 같이 쓴다.
 
-    from mlp import CompletionPredictor
-    pred = CompletionPredictor.load("runs/mlp/mlp.pt")
+    from completion.mlp import CompletionPredictor
+    pred = CompletionPredictor.load("outputs/runs/mlp/mlp.pt")
     prob = pred.predict(feat)            # feat: (2048,) 또는 (1, 2048) -> 완료 확률
     if pred.make_detector().update(prob): ...   # 임계값 이상이 연속 K 번이면 True
 

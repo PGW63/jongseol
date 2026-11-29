@@ -1,0 +1,8 @@
+{
+  "_comment": "예시 데이터. 실제 사람과 처방으로 바꿔야 한다. medicines 에 쓸 수 있는 이름은 instruction.py 의 ITEMS. drawer 에 적은 물건이 필요하면 서랍을 열고 닫는 동작이 붙는다.",
+  "drawer": ["발포정"],
+  "people": [
+    {"id": "person1", "name": "김지한", "aliases": ["할머니", "지한 할머니"], "medicines": ["약 파우치", "안약"]},
+    {"id": "person2", "name": "한승수", "aliases": ["할아버지", "승수 할아버지"], "medicines": ["물약", "발포정"]}
+  ]
+}

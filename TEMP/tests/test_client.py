@@ -9,10 +9,10 @@ from pathlib import Path
 
 import anthropic
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from client import MODEL, PlanError, RobotTaskClient, check_plan, load_tasks
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from client.client import MODEL, PlanError, RobotTaskClient, check_plan, load_tasks
 
-TASKS = load_tasks(Path(__file__).resolve().parents[1] / "task.json")
+TASKS = load_tasks(Path(__file__).resolve().parents[1] / "src" / "config" / "task.json")
 OPEN, CLOSE, POUCH = TASKS[0], TASKS[1], TASKS[3]
 
 

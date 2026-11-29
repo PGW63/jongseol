@@ -1,6 +1,6 @@
 """완료 판정 MLP 학습 (아키텍처 E).
 
-    ../.venv/bin/python train_mlp.py --data features --out runs/mlp
+    ../.venv/bin/python src/completion/train_mlp.py --data <피처 폴더> --out outputs/runs/mlp
 
 에피소드 단위로 나눠 BCE 로 학습하고, 검증 손실이 가장 낮은 가중치를 저장한다.
 그다음 검증 에피소드를 실제 추론 주기로 흘려보면서 (연속 K 번 규칙 그대로) 임계값을 고른다.
@@ -12,6 +12,7 @@
 """
 
 import argparse
+import sys
 import copy
 import json
 from pathlib import Path
@@ -20,8 +21,10 @@ import numpy as np
 import torch
 from torch import nn
 
-from feature_data import Episode, load_episodes, resample, split_episodes, stack
-from mlp import FEAT_DIM, HIDDEN_DIM, CompletionDetector, CompletionMLP, CompletionPredictor, pick_device
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # 이 파일을 바로 실행해도 다른 폴더를 찾게 한다
+from common.paths import OUTPUTS  # noqa: E402
+from completion.feature_data import Episode, load_episodes, resample, split_episodes, stack  # noqa: E402
+from completion.mlp import FEAT_DIM, HIDDEN_DIM, CompletionDetector, CompletionMLP, CompletionPredictor, pick_device  # noqa: E402
 
 
 def auroc(label: np.ndarray, score: np.ndarray) -> float:
@@ -161,7 +164,7 @@ def save(model: CompletionMLP, metrics: dict, out: Path) -> None:
 def parse_args(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--data", type=Path, required=True, help="피처 .npz 폴더 (하위 폴더 포함)")
-    ap.add_argument("--out", type=Path, default=Path("runs/mlp"))
+    ap.add_argument("--out", type=Path, default=OUTPUTS / "runs" / "mlp")
     ap.add_argument("--tail", type=float, default=1.0, help="done_time 이 없는 성공 에피소드에서 완료로 볼 마지막 구간 (초)")
     ap.add_argument("--ambiguous", type=float, default=1.0, help="완료 직전, 학습에서 뺄 구간 (초)")
     ap.add_argument("--val-ratio", type=float, default=0.2)

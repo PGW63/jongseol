@@ -8,11 +8,11 @@ from pathlib import Path
 import numpy as np
 import torch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from feature_data import load_episode, load_tasks, make_label, resample, split_episodes, load_episodes
-from make_fake_features import make
-from mlp import FEAT_DIM, CompletionDetector, CompletionMLP, CompletionPredictor, pool_features
-from train_mlp import auroc, online_metrics, parse_args, save, train
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+from completion.feature_data import load_episode, load_tasks, make_label, resample, split_episodes, load_episodes
+from completion.make_fake_features import make
+from completion.mlp import FEAT_DIM, CompletionDetector, CompletionMLP, CompletionPredictor, pool_features
+from completion.train_mlp import auroc, online_metrics, parse_args, save, train
 
 
 class TestModel(unittest.TestCase):

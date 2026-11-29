@@ -1,16 +1,18 @@
 """학습한 완료 판정 MLP 를 피처 파일에 돌려 본다 (client.py 의 B-2 3)~4) 와 같은 계산).
 
-    ../.venv/bin/python infer_mlp.py --model runs/mlp/mlp.pt --input features/ep_000.npz
+    ../.venv/bin/python src/completion/infer_mlp.py --model outputs/runs/mlp/mlp.pt --input <피처.npz>
 """
 
 import argparse
+import sys
 import time
 from pathlib import Path
 
 import numpy as np
 
-from feature_data import resample
-from mlp import CompletionDetector, CompletionPredictor
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # 이 파일을 바로 실행해도 다른 폴더를 찾게 한다
+from completion.feature_data import resample  # noqa: E402
+from completion.mlp import CompletionDetector, CompletionPredictor  # noqa: E402
 
 
 def main() -> None:

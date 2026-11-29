@@ -19,7 +19,8 @@ from pathlib import Path
 
 import numpy as np
 
-TASK_FILE = Path(__file__).resolve().parent / "task.json"
+from common.paths import TASK_FILE
+
 
 
 @dataclass
