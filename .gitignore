@@ -41,3 +41,6 @@ simulation/results/traj_compare/
 # 로그 / 비밀값
 *.log
 .env
+
+# 자동 생성 미리보기 영상 (autogen_mj.py preview)
+simulation/results/autogen_preview/

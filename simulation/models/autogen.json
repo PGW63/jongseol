@@ -1,0 +1,71 @@
+{
+  "_comment": [
+    "자동 데이터 생성(src/autogen_mj.py) 용 '크게' 흩뜨리는 범위. models/automatic.json(텔레옵용, 조금만 흩뜨림)과 따로 쓴다.",
+    "objects.*: x, y = 원래 자리 기준 이동 범위 (m), rot_deg = 회전 범위 (도), p_absent = 이 물체를 씬에서 빼는 확률.",
+    "props: 작은 소품(약병, 안약, 연고, 블록)을 kinds 에서 뽑아 count 개 놓는다. 집기 대상이자 방해물이다.",
+    "       크기는 반지름/반높이/반폭 범위 (m). reach = 로봇 어깨에서 이 거리 안에 놓을 확률과 거리 범위.",
+    "drawers: 서랍을 처음에 열어 둘 확률과 열림 범위 (m).",
+    "appearance: 바닥, 트롤리 색, 물체 색 흔들기, 조명 개수/위치/색, 카메라 외부 파라미터 흔들기.",
+    "physics: 마찰, 질량, 액추에이터 게인, 관절 감쇠 배율.",
+    "exclude_bodies: 씬 XML 에는 있지만 자동 생성에서는 빼는 body (배치 대상이 아니라서 소품과 겹친다).",
+    "bounds, margin, max_tries 는 automatic.json 과 같은 뜻."
+  ],
+  "bounds": {"x": [0.0, 0.935], "y": [0.0, 0.485]},
+  "margin": 0.004,
+  "max_tries": 300,
+  "obstacles": ["so101_base"],
+  "exclude_bodies": ["blue_cup", "medicine1", "medicine2", "medicine3", "medicine4", "medicine5", "stick"],
+
+  "objects": {
+    "drawer":     {"bodies": ["case_lower", "case_upper"], "x": [-0.04, 0.10], "y": [-0.06, 0.06], "rot_deg": [-20, 20], "p_absent": 0.0},
+    "bell":       {"bodies": ["bell_base"],  "x": [-0.03, 0.30], "y": [-0.30, 0.03], "rot_deg": [-180, 180], "p_absent": 0.0},
+    "pill_tray":  {"bodies": ["pill_tray"],  "x": [-0.10, 0.30], "y": [-0.15, 0.00], "rot_deg": [-40, 40],  "p_absent": 0.1},
+    "pill_rest2": {"bodies": ["pill_rest2"], "x": [-0.12, 0.40], "y": [-0.20, 0.20], "rot_deg": [-180, 180], "p_absent": 0.3},
+    "pill_rest3": {"bodies": ["pill_rest3"], "x": [-0.05, 0.50], "y": [-0.01, 0.20], "rot_deg": [-30, 30],  "p_absent": 0.3},
+    "cup":        {"bodies": ["cup"],        "x": [-0.25, 0.10], "y": [-0.30, 0.05], "rot_deg": [-180, 180], "p_absent": 0.0},
+    "pouch":      {"bodies": ["pouch"],      "x": [-0.25, 0.30], "y": [-0.25, 0.00], "rot_deg": [-180, 180], "p_absent": 0.3}
+  },
+
+  "props": {
+    "count": [1, 5],
+    "reach": {"p": 0.85, "r": [0.13, 0.36]},
+    "kinds": {
+      "pill_bottle": {"weight": 3, "shape": "cylinder", "radius": [0.015, 0.023], "half_height": [0.025, 0.045], "density": [250, 700]},
+      "eye_drop":    {"weight": 2, "shape": "cylinder", "radius": [0.010, 0.014], "half_height": [0.022, 0.034], "density": [300, 700]},
+      "ointment":    {"weight": 2, "shape": "box", "half": [[0.035, 0.055], [0.012, 0.020], [0.010, 0.016]], "density": [250, 600]},
+      "block":       {"weight": 1, "shape": "box", "half": [[0.012, 0.022], [0.012, 0.022], [0.012, 0.025]], "density": [200, 600]}
+    }
+  },
+
+  "drawers": {"p_open": 0.4, "open": [0.03, 0.16]},
+
+  "appearance": {
+    "floor": {
+      "geom": "floor",
+      "materials": ["mat_floor", "mat_floor_plain", "mat_floor_wood", "mat_floor_wood_dark",
+                    "mat_floor_marble1", "mat_floor_marble2", "mat_floor_marble3"],
+      "brightness": [0.3, 1.1], "tint": 0.15, "texrepeat": [4, 24]
+    },
+    "trolley_brightness": [0.5, 3.0],
+    "object_tint": 0.12,
+    "object_brightness": [0.75, 1.2],
+    "lights": {
+      "brightness": [0.5, 1.5], "color_temp": 0.12,
+      "extra": [0, 3], "extra_diffuse": [0.1, 0.45],
+      "pos_jitter": 0.6, "shadow_prob": 0.8
+    },
+    "headlight": [0.15, 0.55],
+    "camera": {
+      "corner":          {"pos": 0.015, "rot_deg": 2.0, "fovy": 2.0},
+      "so101_wrist_cam": {"pos": 0.003, "rot_deg": 1.5, "fovy": 3.0}
+    }
+  },
+
+  "physics": {
+    "friction": [0.6, 1.4],
+    "mass": [0.6, 1.6],
+    "actuator_kp": [0.85, 1.15],
+    "joint_damping": [0.7, 1.4],
+    "drawer_damping": [0.5, 2.0]
+  }
+}

@@ -39,3 +39,13 @@
 - 관절마다 median(실물 - 시뮬) 을 영점(제로 캘리브레이션) 차이로 보고 액션에 더해 다시 재생 → 보정 전/후 RMSE
 - 그리퍼는 실물이 물체를 쥔 구간(실물이 3 이상 더 열린 상태가 0.5 초 넘게)을 빼고 따로 RMSE
 - `results/real_sim_compare/` 에 `real_vs_sim.png`(관절별 sim(파랑)/real(주황) 궤적 + 전체 real - sim 분포 한 장), `rmse.json`
+
+## `autogen_mj.py` + `autogen/` (자동 데이터 생성)
+- 리더암 없이 스크립트 전문가로 **원자 작업(atomic task)** 단위 에피소드를 만들고, 저장될 때마다 CI 처럼 검증한다
+- `autogen/scene.py`: 에피소드마다 MjSpec 으로 씬을 새로 컴파일 (물체 넓게 재배치/일부 제거, 소품 1~5개 추가, 서랍 열림, 바닥/색/조명/카메라/물리 랜덤화). 범위는 `models/autogen.json`
+- `autogen/start_pose.py`: 시작 자세 = random / near_object(다른 물체 근처, 앞 작업이 끝난 자리처럼) / home / rest
+- `autogen/tasks.py`: pick, pick_place, place_in(컵·트레이), open_drawer, close_drawer, press_bell. 잡기 후보(피치 0~70도) 탐색 + 경로 충돌 미리 확인
+- `autogen/expert.py`, `autogen/noise.py`: min-jerk 구간 실행 + 관절 노이즈 (빠른 손떨림 + 느린 자세 흐름, OU 과정, 정밀 구간에서 줄임)
+- `autogen/episode.py`: 에피소드 하나 = 작은 LeRobot 데이터셋 + `sim/trace.npz`(매 틱 관절·물체·접촉) + `sim/meta.json`
+- `autogen/checks.py`: 시간 안에 잡았는가 / 제대로 집었는가(두 조 접촉 비율, 손 안 미끄러짐) / 제대로 옮겼는가(목표 오차, 기울기, 놓았는가) + 충돌·다른 물체·관절 한계·명령 속도 + 저장 데이터(디코딩, 프레임 수, 범위, timestamp)
+- `autogen/pipeline.py`: 생성 워커 N 개 + 검증 프로세스 M 개 (또는 inline), 작업별 통과 수를 맞춰 배분, 통과한 것만 병합

@@ -96,6 +96,36 @@ MuJoCo 트롤리 씬, 리더암 텔레옵, 카메라 캘리브레이션, 데이�
 ```
 .venv/bin/python src/data_mj.py --task "작업 설명"
 ```
+### 자동 데이터 생성 (원자 작업, 리더암 없이)
+리더암 텔레옵 대신 **스크립트 전문가**가 원자 작업(atomic task) 단위로 에피소드를 만들고, 에피소드가 저장될 때마다 **CI 처럼 자동 검증**한다. 통과한 것만 합쳐 `data_mj.py` 와 같은 형식(top/wrist 640x480, 6차원 state/action, 20 fps)의 LeRobot 데이터셋을 만든다.
+
+```
+# 300 개가 통과할 때까지 생성 (생성 6 프로세스 + 검증 2 프로세스 병렬)
+.venv/bin/python src/autogen_mj.py run --name so101_atomic --episodes 300 --workers 6 --validate parallel --validators 2
+
+# 저장 직후 같은 워커가 바로 검증 (순차)
+.venv/bin/python src/autogen_mj.py run --name so101_atomic --episodes 50 --workers 4 --validate inline
+
+# 에피소드 하나를 영상(top | wrist | 옆)으로 보고 검증 결과 출력
+.venv/bin/python src/autogen_mj.py preview --task pick_place --seed 3
+```
+
+| 원자 작업 | 내용 | 검증 (작업별) |
+|---|---|---|
+| `pick` | 소품/컵을 집어 들어 올린다 | 시간 안에 잡았는가, 두 조로 계속 쥐었는가·손 안에서 미끄러지지 않았는가, 들려 있는가 |
+| `pick_place` | 집어서 트롤리 위 빈 자리로 옮긴다 | + 목표 오차 3.5 cm 이하, 똑바로 섰는가, 놓고 손을 뗐는가, 멈췄는가 |
+| `place_in` | 소품을 컵/트레이 안에 넣는다 | + 용기 안, 림 아래, 손을 뗐는가 |
+| `open_drawer` / `close_drawer` | 손잡이를 잡고 당긴다 / 앞면을 민다 | 손잡이를 잡았는가, 열림 ≥ 6 cm / 닫힘 ≤ 1.5 cm, 손을 뗐는가 |
+| `press_bell` | 벨을 위에서 누른다 | 3 mm 이상 눌렸는가, 다시 올라왔는가 |
+
+공통 검증: 시뮬레이션 안정, 시간 제한, 집게 아닌 팔 링크 충돌, 관통 깊이, 다른 물체를 건드렸는가, 관절 범위, 명령 속도(실물 서보 한계) + 저장 데이터(프레임 수, 비디오 디코딩, 빈 화면, timestamp, action/state 범위와 대응, task 문자열). 기준값은 `--thresholds` JSON 으로 바꾼다 (`src/autogen/checks.py` 의 `DEFAULTS`).
+
+- **시작 자세**: random(관절 무작위) / near_object(다른 물체 근처, 앞 작업이 거기서 끝난 것처럼) / home / rest 를 섞는다 (`--start-mix`)
+- **관절 노이즈**: 빠른 손떨림 + 느린 자세 흐름 (OU 과정), 잡기·놓기 구간에서는 줄인다. 속도·경유점·멈칫함도 에피소드마다 다르다 (`--noise`, 0 이면 끔)
+- **환경 다양화** (`models/autogen.json`): 물체를 넓게 재배치/회전, 일부 물체 제거, 약병·안약·연고·블록 소품 1~5개(크기·색·질량), 서랍 열림, 바닥 재질·밝기, 트롤리·물체 색, 조명 개수·위치·색·그림자, 카메라 외부 파라미터, 마찰·질량·게인·감쇠
+- 에피소드는 `datasets/<name>_work/episodes/` 에 하나씩 저장되고(`report.json` 에 검증 결과), 통과한 것만 `datasets/<name>/` 로 합쳐진다. 다시 실행하면 이어서 센다
+- `validate` (다시 검증), `merge` (다시 합치기), `report` (작업별 통과율) 하위 명령도 있다
+
 ## 구현 reference
 1. [so101-simstudio](https://github.com/rocPAI-Forge/so101-simstudio)
 2. [robo-suite](https://github.com/ARISE-Initiative/robosuite)

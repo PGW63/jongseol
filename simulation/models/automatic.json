@@ -29,6 +29,13 @@
     "pill_rest2": {"bodies": ["pill_rest2"],               "x": [-0.02, 0.02],  "y": [-0.02, 0.02],  "rot_deg": [-10, 10]},
     "pill_rest3": {"bodies": ["pill_rest3"],               "x": [-0.02, 0.02],  "y": [-0.02, 0.02],  "rot_deg": [-10, 10]},
     "cup":        {"bodies": ["cup"],                      "x": [-0.02, 0.02],  "y": [-0.02, 0.02],  "rot_deg": [-10, 10]},
-    "pouch":      {"bodies": ["pouch"],                    "x": [-0.02, 0.02],  "y": [-0.02, 0.02],  "rot_deg": [-10, 10]}
+    "pouch":      {"bodies": ["pouch"],                    "x": [-0.02, 0.02],  "y": [-0.02, 0.02],  "rot_deg": [-10, 10]},
+    "blue_cup":   {"bodies": ["blue_cup"],             "x": [-0.02, 0.02],  "y": [-0.02, 0.02],  "rot_deg": [-10, 10]},
+    "medicine1":  {"bodies": ["medicine1"],            "x": [-0.02, 0.02],  "y": [-0.02, 0.02],  "rot_deg": [-10, 10]},
+    "medicine2":  {"bodies": ["medicine2"],            "x": [-0.02, 0.02],  "y": [-0.02, 0.02],  "rot_deg": [-10, 10]},
+    "medicine3":  {"bodies": ["medicine3"],            "x": [-0.02, 0.02],  "y": [-0.02, 0.02],  "rot_deg": [-10, 10]},
+    "medicine4":  {"bodies": ["medicine4"],            "x": [-0.02, 0.02],  "y": [-0.02, 0.02],  "rot_deg": [-10, 10]},
+    "medicine5":  {"bodies": ["medicine5"],            "x": [-0.02, 0.02],  "y": [-0.02, 0.02],  "rot_deg": [-10, 10]},
+    "stick":      {"bodies": ["stick"],                "x": [-0.02, 0.02],  "y": [-0.02, 0.02],  "rot_deg": [-10, 10]}
   }
 }

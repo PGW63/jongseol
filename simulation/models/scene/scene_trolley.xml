@@ -106,6 +106,21 @@
     <mesh name="pill_rest2"     file="pill_rest2.obj"         scale="0.01 0.01 0.01"/>
     <mesh name="pill_rest3"     file="pill_rest3.obj"         scale="0.01 0.01 0.01"/>
     <mesh name="pouch"          file="pouch.obj"              scale="0.01 0.01 0.01"/>
+    <!-- TripoSG 로 만든 물체 (텍스처 없음). 색은 사진(assets/sf3d_inputs)을 보고 맞춘 것 -->
+    <material name="mat_blue_cup"  rgba="0.66 0.74 0.90 1" specular="0.4" shininess="0.4"/>
+    <material name="mat_medicine1" rgba="0.93 0.86 0.45 1" specular="0.3" shininess="0.3"/>
+    <material name="mat_medicine2" rgba="0.90 0.90 0.88 1" specular="0.3" shininess="0.2"/>
+    <material name="mat_medicine3" rgba="0.80 0.84 0.88 0.30" specular="0.5" shininess="0.5"/>
+    <material name="mat_medicine4" rgba="0.94 0.94 0.92 1" specular="0.3" shininess="0.3"/>
+    <material name="mat_medicine5" rgba="0.90 0.88 0.60 1" specular="0.4" shininess="0.4"/>
+    <material name="mat_stick"     rgba="0.86 0.80 0.70 1" specular="0.2" shininess="0.1"/>
+    <mesh name="blue_cup" file="blue_cup.obj" scale="0.01 0.01 0.01"/>
+    <mesh name="medicine1" file="medicine1.obj" scale="0.01 0.01 0.01"/>
+    <mesh name="medicine2" file="medicine2.obj" scale="0.01 0.01 0.01"/>
+    <mesh name="medicine3" file="medicine3_2.obj" scale="0.01 0.01 0.01" inertia="convex"/>
+    <mesh name="medicine4" file="medicine4.obj" scale="0.01 0.01 0.01"/>
+    <mesh name="medicine5" file="medicine5.obj" scale="0.01 0.01 0.01"/>
+    <mesh name="stick" file="stick.obj" scale="0.01 0.01 0.01"/>
   </asset>
 
   <worldbody>
@@ -116,14 +131,15 @@
     <camera name="overview" pos="0.47 -1.25 1.55" xyaxes="1 0 0 0 0.62 0.78"/>
     <camera name="top"      pos="0.47 0.24 1.95" xyaxes="1 0 0 0 1 0"/>
     <camera name="drawers"  pos="0.12 -0.45 1.15" xyaxes="1 0 0 0 0.6 0.8"/>
-    <!-- 실제 top 카메라. pos 는 트롤리 원점 꼭짓점에서 자로 잰 값 (6, 7.5, 상판 위 55 cm),
-         xyaxes 는 headCam_to_Base.py 결과 (아래로 약 65 도). 수동으로 맞추는 중.
-         fovy 는 data_mj 가 실제 렌즈처럼 그릴 때 teleop/real_camera.py 가 덮어쓴다 (top_cam/config.py 의 캘리 값) -->
-    <camera name="corner"   pos="0.06 0.075 1.28" xyaxes="0.5352 -0.8253 0.1799 0.7333 0.5597 0.3860" fovy="47.70"
+    <!-- 실제 top 카메라 (base 고정). src/camera-cali/Calibration-Result.xlsx 의 Top Cam 값 그대로:
+         pos/xyaxes = so101_mount + T_base_cam, fovy = 2 atan(240 / fy).
+         주점(cx, cy)과 렌즈 왜곡은 teleop/real_camera.py 가 그릴 때 입힌다 -->
+    <camera name="corner"   pos="0.05471 0.08011 1.27387" xyaxes="0.70497 -0.70815 -0.03930 0.65997 0.63470 0.40198" fovy="40.730"
             resolution="640 480"/>
     <!-- 조작자용 화면 두 개 (data_mj 위쪽). 데이터셋에는 넣지 않는다.
-         left: 로봇 왼쪽(+Y, 트롤리 옆)에서 작업 영역을 옆으로 바라본다. drawer_top: 서랍 위에서 수직으로 내려다본다 (화면 위쪽이 +X) -->
-    <camera name="left" pos="0.3000 0.7250 0.9810" xyaxes="-1.0000 -0.0000 0.0000 0.0000 -0.2932 0.9561" fovy="45" resolution="480 360"/>
+         left: 실제 left 카메라 (캘리 값). drawer_top: 서랍 위에서 수직으로 내려다본다 (화면 위쪽이 +X) -->
+    <!-- 실제 left 카메라 (base 고정). Calibration-Result.xlsx 의 Left Cam 값 (pos = so101_mount + T_base_cam) -->
+    <camera name="left" pos="0.16255 0.33805 0.96513" xyaxes="-0.77438 -0.63091 0.04784 0.42675 -0.46498 0.77568" fovy="59.173" resolution="640 480"/>
     <camera name="drawer_top" pos="0.40 0.17 1.40" xyaxes="0 -1 0 1 0 0" fovy="45" resolution="480 360"/>
 
     <!-- ===================== 트롤리 (고정) ===================== -->
@@ -253,6 +269,57 @@
       <geom class="col" name="tray_wall_y0" type="box" pos="-0.0875 0.0034 0.0265" size="0.0805 0.0034 0.0115" density="150"/>
       <geom class="col" name="tray_wall_y1" type="box" pos="-0.0875 0.1166 0.0265" size="0.0805 0.0034 0.0115" density="150"/>
     </body>
+
+    <!-- ============ TripoSG 로 만든 물체 (blueCup, medicine1~5, stick) ============
+         높이는 (medicine4 빼고) 실측이 아니라 추정값이다. 실측 후 glb_to_mj.py 로 다시 변환할 것.
+         충돌: 컵은 바닥 + 벽 조각, medicine4 는 원기둥(반지름 0.7 cm, 높이 1 cm),
+         나머지는 메쉬의 볼록 껍질. medicine3 은 medicine3-2.glb 로 만든 것 -->
+    <body name="blue_cup" pos="0.68 0.4 0.7305" quat="1 0 0 0">
+      <freejoint name="blue_cup_free"/>
+      <geom class="vis" mesh="blue_cup" material="mat_blue_cup"/>
+      <geom class="col" name="blue_cup_bottom" type="cylinder" pos="0.00000 0.01002 0.003" size="0.03523 0.003" density="600"/>
+      <geom class="col" name="blue_cup_wall_00" type="box" pos="0.03871 0.01002 0.05050" quat="0.997442 -0.000000 0.071484 0.000000" size="0.002 0.00919 0.04496" density="600"/>
+      <geom class="col" name="blue_cup_wall_01" type="box" pos="0.03576 0.02483 0.05050" quat="0.978276 -0.013946 0.070110 0.194591" size="0.002 0.00919 0.04496" density="600"/>
+      <geom class="col" name="blue_cup_wall_02" type="box" pos="0.02737 0.03739 0.05050" quat="0.921516 -0.027356 0.066042 0.381704" size="0.002 0.00919 0.04496" density="600"/>
+      <geom class="col" name="blue_cup_wall_03" type="box" pos="0.01481 0.04578 0.05050" quat="0.829343 -0.039714 0.059437 0.554149" size="0.002 0.00919 0.04496" density="600"/>
+      <geom class="col" name="blue_cup_wall_04" type="box" pos="0.00000 0.04872 0.05050" quat="0.705298 -0.050547 0.050547 0.705298" size="0.002 0.00919 0.04496" density="600"/>
+      <geom class="col" name="blue_cup_wall_05" type="box" pos="-0.01481 0.04578 0.05050" quat="0.554149 -0.059437 0.039714 0.829343" size="0.002 0.00919 0.04496" density="600"/>
+      <geom class="col" name="blue_cup_wall_06" type="box" pos="-0.02737 0.03739 0.05050" quat="0.381704 -0.066042 0.027356 0.921516" size="0.002 0.00919 0.04496" density="600"/>
+      <geom class="col" name="blue_cup_wall_07" type="box" pos="-0.03576 0.02483 0.05050" quat="0.194591 -0.070110 0.013946 0.978276" size="0.002 0.00919 0.04496" density="600"/>
+      <geom class="col" name="blue_cup_wall_08" type="box" pos="-0.03871 0.01002 0.05050" quat="0.000000 -0.071484 0.000000 0.997442" size="0.002 0.00919 0.04496" density="600"/>
+      <geom class="col" name="blue_cup_wall_09" type="box" pos="-0.03576 -0.00479 0.05050" quat="-0.194591 -0.070110 -0.013946 0.978276" size="0.002 0.00919 0.04496" density="600"/>
+      <geom class="col" name="blue_cup_wall_10" type="box" pos="-0.02737 -0.01735 0.05050" quat="-0.381704 -0.066042 -0.027356 0.921516" size="0.002 0.00919 0.04496" density="600"/>
+      <geom class="col" name="blue_cup_wall_11" type="box" pos="-0.01481 -0.02574 0.05050" quat="-0.554149 -0.059437 -0.039714 0.829343" size="0.002 0.00919 0.04496" density="600"/>
+      <geom class="col" name="blue_cup_wall_12" type="box" pos="-0.00000 -0.02869 0.05050" quat="-0.705298 -0.050547 -0.050547 0.705298" size="0.002 0.00919 0.04496" density="600"/>
+      <geom class="col" name="blue_cup_wall_13" type="box" pos="0.01481 -0.02574 0.05050" quat="-0.829343 -0.039714 -0.059437 0.554149" size="0.002 0.00919 0.04496" density="600"/>
+      <geom class="col" name="blue_cup_wall_14" type="box" pos="0.02737 -0.01735 0.05050" quat="-0.921516 -0.027356 -0.066042 0.381704" size="0.002 0.00919 0.04496" density="600"/>
+      <geom class="col" name="blue_cup_wall_15" type="box" pos="0.03576 -0.00479 0.05050" quat="-0.978276 -0.013946 -0.070110 0.194591" size="0.002 0.00919 0.04496" density="600"/>
+    </body>
+    <body name="medicine1" pos="0.66 0.28 0.7305" quat="1 0 0 0">
+      <freejoint name="medicine1_free"/>
+      <geom class="obj" name="medicine1_geom" mesh="medicine1" material="mat_medicine1"/>
+    </body>
+    <body name="medicine2" pos="0.8 0.4 0.7305" quat="1 0 0 0">
+      <freejoint name="medicine2_free"/>
+      <geom class="obj" name="medicine2_geom" mesh="medicine2" material="mat_medicine2"/>
+    </body>
+    <body name="medicine3" pos="0.8 0.26 0.7305" quat="1 0 0 0">
+      <freejoint name="medicine3_free"/>
+      <geom class="obj" name="medicine3_geom" mesh="medicine3" material="mat_medicine3"/>
+    </body>
+    <body name="medicine4" pos="0.66 0.17 0.7305" quat="1 0 0 0">
+      <freejoint name="medicine4_free"/>
+      <geom class="vis" mesh="medicine4" material="mat_medicine4"/>
+      <geom class="col" name="medicine4_col" type="cylinder" pos="0 0 0.005" size="0.007 0.005" density="400"/>
+    </body>
+    <body name="medicine5" pos="0.77 0.15 0.7305" quat="1 0 0 0">
+      <freejoint name="medicine5_free"/>
+      <geom class="obj" name="medicine5_geom" mesh="medicine5" material="mat_medicine5"/>
+    </body>
+    <body name="stick" pos="0.74 0.05 0.7305" quat="0.7071068 0 0 0.7071068">
+      <freejoint name="stick_free"/>
+      <geom class="obj" name="stick_geom" mesh="stick" material="mat_stick"/>
+    </body>
   </worldbody>
 
   <contact>
@@ -264,8 +331,8 @@
 
   <!-- qpos 순서가 바뀌면 keyframe 도 같이 고칠 것 -->
   <keyframe>
-    <!-- qpos: [SO-101(6), 서랍하, 서랍상, 벨, 컵(7), 약봉투(7), 약두는곳(7)] -->
-    <key name="closed" qpos="0 0 0 0 0 0   0 0 0   0.36 0.385 0.7305 0.4226183 0 0 -0.9063078   0.41 0.26 0.732 0.7071068 0 0 -0.7071068   0.27 0.485 0.7305 0.7071068 0 0 0.7071068"/>
-    <key name="open"   qpos="0 0 0 0 0 0   0.15 0.15 0   0.36 0.385 0.7305 0.4226183 0 0 -0.9063078   0.41 0.26 0.732 0.7071068 0 0 -0.7071068   0.27 0.485 0.7305 0.7071068 0 0 0.7071068"/>
+    <!-- qpos: [SO-101(6), 평행 그리퍼 조 2개(clamp_1, clamp_2), 서랍하, 서랍상, 벨, 컵(7), 약봉투(7), 약두는곳(7), blue_cup(7), medicine1(7), medicine2(7), medicine3(7), medicine4(7), medicine5(7), stick(7)] -->
+    <key name="closed" qpos="0 0 0 0 0 0 0 0   0 0 0   0.36 0.385 0.7305 0.4226183 0 0 -0.9063078   0.41 0.26 0.732 0.7071068 0 0 -0.7071068   0.27 0.485 0.7305 0.7071068 0 0 0.7071068   0.68 0.4 0.7305 1 0 0 0   0.66 0.28 0.7305 1 0 0 0   0.8 0.4 0.7305 1 0 0 0   0.8 0.26 0.7305 1 0 0 0   0.66 0.17 0.7305 1 0 0 0   0.77 0.15 0.7305 1 0 0 0   0.74 0.05 0.7305 0.7071068 0 0 0.7071068"/>
+    <key name="open"   qpos="0 0 0 0 0 0 0 0   0.15 0.15 0   0.36 0.385 0.7305 0.4226183 0 0 -0.9063078   0.41 0.26 0.732 0.7071068 0 0 -0.7071068   0.27 0.485 0.7305 0.7071068 0 0 0.7071068   0.68 0.4 0.7305 1 0 0 0   0.66 0.28 0.7305 1 0 0 0   0.8 0.4 0.7305 1 0 0 0   0.8 0.26 0.7305 1 0 0 0   0.66 0.17 0.7305 1 0 0 0   0.77 0.15 0.7305 1 0 0 0   0.74 0.05 0.7305 0.7071068 0 0 0.7071068"/>
   </keyframe>
 </mujoco>
