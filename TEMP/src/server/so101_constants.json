@@ -1,0 +1,244 @@
+{
+  "source_dataset": [
+    "/shared/home/futurecar/sygom/serve_data/so101_atomic8v2_prog/close_the_drawer",
+    "/shared/home/futurecar/sygom/serve_data/so101_atomic8v2_prog/open_white_drawer",
+    "/shared/home/futurecar/sygom/serve_data/so101_atomic8v2_prog/pick_liquid_sachet",
+    "/shared/home/futurecar/sygom/serve_data/so101_atomic8v2_prog/pick_medicine_pouch",
+    "/shared/home/futurecar/sygom/serve_data/so101_atomic8v2_prog/pick_the_stick",
+    "/shared/home/futurecar/sygom/serve_data/so101_atomic8v2_prog/pick_white_small_round_effervescent_tablet",
+    "/shared/home/futurecar/sygom/serve_data/so101_atomic8v2_prog/pick_yellow_cream_container",
+    "/shared/home/futurecar/sygom/serve_data/so101_atomic8v2_prog/pick_yellow_white_eye_drop_bottle"
+  ],
+  "task": "Close the drawer.",
+  "tasks": {
+    "close_the_drawer": [
+      "Close the drawer."
+    ],
+    "open_white_drawer": [
+      "Open the drawer."
+    ],
+    "pick_liquid_sachet": [
+      "Pick up the long liquid medicine sachet and place it on the light wood tray."
+    ],
+    "pick_medicine_pouch": [
+      "Pick up the medicine pouch and place it on the light wood tray."
+    ],
+    "pick_the_stick": [
+      "Pick up the stick and place it on the light wood tray."
+    ],
+    "pick_white_small_round_effervescent_tablet": [
+      "Pick up the small round white effervescent tablet and place it in the cup."
+    ],
+    "pick_yellow_cream_container": [
+      "Pick up the yellow cream container and place it on the light wood tray."
+    ],
+    "pick_yellow_white_eye_drop_bottle": [
+      "Pick up the yellow and white eye drop bottle and place it on the light wood tray."
+    ]
+  },
+  "episodes": {
+    "close_the_drawer": 74,
+    "open_white_drawer": 67,
+    "pick_liquid_sachet": 64,
+    "pick_medicine_pouch": 65,
+    "pick_the_stick": 64,
+    "pick_white_small_round_effervescent_tablet": 64,
+    "pick_yellow_cream_container": 64,
+    "pick_yellow_white_eye_drop_bottle": 64
+  },
+  "language_key": "annotation.human.task_description",
+  "state_keys": [
+    "shoulder_pan",
+    "shoulder_lift",
+    "elbow_flex",
+    "wrist_flex",
+    "wrist_roll",
+    "gripper"
+  ],
+  "action_keys": [
+    "shoulder_pan",
+    "shoulder_lift",
+    "elbow_flex",
+    "wrist_flex",
+    "wrist_roll",
+    "gripper"
+  ],
+  "aux_action_keys": [
+    "progress"
+  ],
+  "progress": {
+    "key": "progress",
+    "done_threshold": 0.93,
+    "done_consecutive": 3,
+    "valid_range": [
+      -0.3,
+      1.3
+    ],
+    "target": "0.0..0.9 staircase (10 levels) from the episode start, 1.0 for the last 7 % of the episode"
+  },
+  "video_keys": [
+    "top",
+    "wrist",
+    "left"
+  ],
+  "image_size": 480,
+  "fps": 20.0,
+  "action_horizon": 16,
+  "action_bounds_deg": {
+    "shoulder_pan": [
+      -98.0,
+      76.29
+    ],
+    "shoulder_lift": [
+      -108.07,
+      73.6
+    ],
+    "elbow_flex": [
+      -108.86,
+      110.53
+    ],
+    "wrist_flex": [
+      -44.99,
+      108.64
+    ],
+    "wrist_roll": [
+      -78.53,
+      158.44
+    ],
+    "gripper": [
+      0.0,
+      100.0
+    ]
+  },
+  "train_action_range_deg": {
+    "shoulder_pan": [
+      -88.0,
+      66.29
+    ],
+    "shoulder_lift": [
+      -98.07,
+      63.6
+    ],
+    "elbow_flex": [
+      -98.86,
+      100.53
+    ],
+    "wrist_flex": [
+      -34.99,
+      98.64
+    ],
+    "wrist_roll": [
+      -68.53,
+      148.44
+    ],
+    "gripper": [
+      0.0,
+      100.0
+    ]
+  },
+  "start_pose_deg": {
+    "shoulder_pan": -14.51,
+    "shoulder_lift": -71.65,
+    "elbow_flex": 36.84,
+    "wrist_flex": 71.08,
+    "wrist_roll": 8.31,
+    "gripper": 12.7
+  },
+  "start_pose_spread_deg": {
+    "shoulder_pan": 21.33,
+    "shoulder_lift": 24.25,
+    "elbow_flex": 27.17,
+    "wrist_flex": 22.57,
+    "wrist_roll": 12.62,
+    "gripper": 31.07
+  },
+  "start_pose_by_dataset_deg": {
+    "close_the_drawer": {
+      "shoulder_pan": -28.84,
+      "shoulder_lift": -61.93,
+      "elbow_flex": 12.79,
+      "wrist_flex": 89.76,
+      "wrist_roll": 8.09,
+      "gripper": 3.81
+    },
+    "open_white_drawer": {
+      "shoulder_pan": -7.38,
+      "shoulder_lift": -94.81,
+      "elbow_flex": 62.99,
+      "wrist_flex": 70.24,
+      "wrist_roll": 4.79,
+      "gripper": 3.19
+    },
+    "pick_liquid_sachet": {
+      "shoulder_pan": -9.93,
+      "shoulder_lift": -70.73,
+      "elbow_flex": 34.68,
+      "wrist_flex": 69.8,
+      "wrist_roll": 5.85,
+      "gripper": 36.71
+    },
+    "pick_medicine_pouch": {
+      "shoulder_pan": -12.75,
+      "shoulder_lift": -64.48,
+      "elbow_flex": 23.96,
+      "wrist_flex": 68.31,
+      "wrist_roll": 5.49,
+      "gripper": 47.94
+    },
+    "pick_the_stick": {
+      "shoulder_pan": -17.93,
+      "shoulder_lift": -64.79,
+      "elbow_flex": 43.69,
+      "wrist_flex": 57.67,
+      "wrist_roll": 12.97,
+      "gripper": 38.58
+    },
+    "pick_white_small_round_effervescent_tablet": {
+      "shoulder_pan": -26.2,
+      "shoulder_lift": -55.3,
+      "elbow_flex": 32.97,
+      "wrist_flex": 78.86,
+      "wrist_roll": 11.65,
+      "gripper": 30.38
+    },
+    "pick_yellow_cream_container": {
+      "shoulder_pan": -10.29,
+      "shoulder_lift": -80.44,
+      "elbow_flex": 37.45,
+      "wrist_flex": 70.59,
+      "wrist_roll": 9.93,
+      "gripper": 51.44
+    },
+    "pick_yellow_white_eye_drop_bottle": {
+      "shoulder_pan": -9.58,
+      "shoulder_lift": -75.82,
+      "elbow_flex": 39.87,
+      "wrist_flex": 76.13,
+      "wrist_roll": 9.63,
+      "gripper": 10.26
+    }
+  },
+  "goal_present_q999_deg": {
+    "shoulder_pan": 12.57,
+    "shoulder_lift": 16.62,
+    "elbow_flex": 17.14,
+    "wrist_flex": 13.63,
+    "wrist_roll": 15.0,
+    "gripper": 59.87
+  },
+  "max_relative_target_deg": {
+    "shoulder_pan": 15.0,
+    "shoulder_lift": 20.0,
+    "elbow_flex": 20.0,
+    "wrist_flex": 15.0,
+    "wrist_roll": 20.0,
+    "gripper": 60.0
+  },
+  "first_step_max_dev_deg": {
+    "shoulder_pan": 16.3,
+    "shoulder_lift": 21.6,
+    "elbow_flex": 22.3,
+    "wrist_flex": 17.7,
+    "wrist_roll": 19.5
+  }
+}
