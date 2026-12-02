@@ -1,4 +1,4 @@
-"""Claude Haiku 에 물어 JSON 을 받는 공통 코드 (client.py, STT.py)."""
+"""Claude Haiku 에 물어 JSON 을 받는 공통 코드 (client.py)."""
 
 import json
 import os

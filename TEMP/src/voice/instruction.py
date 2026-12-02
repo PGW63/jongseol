@@ -1,6 +1,6 @@
 """person.json 의 약 목록으로 로봇 인스트럭션을 만든다.
 
-무슨 약인지는 LLM 이 아니라 person.json 만 정한다. LLM 은 '누구인지' 만 고른다 (STT.py).
+무슨 약인지는 person.json 만 정한다. 음성에서는 '누구인지' 만 고른다 (name_match.py).
 """
 
 import json

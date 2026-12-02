@@ -6,7 +6,7 @@
 | 폴더 | 역할 | 실행하는 파일 |
 |---|---|---|
 | `src/config/` | 사람이 고치는 설정: `task.json` (학습한 Subtask 8 개), `person.json` (사람별 약) | |
-| `src/voice/` | 음성: 듣기(STT, DEALER), 말하기(TTS, ROUTER), 약 → 인스트럭션 | `STT.py`, `TTS.py`, `whisper_stt.py` |
+| `src/voice/` | 음성: 듣기(STT, DEALER), 말하기(TTS, ROUTER), 이름 맞추기, 약 → 인스트럭션 | `STT.py`, `TTS.py`, `whisper_stt.py` |
 | `src/client/` | 아키텍처 B: 지시 분해, ZMQ, Subtask 루프 / 시험용 가짜 A, C | `client.py`, `fake_server.py` |
 | `src/completion/` | 완료 판정 MLP: 구조, 데이터, 학습, 추론 | `train_mlp.py`, `infer_mlp.py`, `make_fake_features.py` |
 | `src/common/` | 같이 쓰는 것: Claude Haiku 호출, 폴더 위치, ZMQ 포트 | |
@@ -14,7 +14,8 @@
 | `outputs/` | 실행하면 생기는 것: 계획, 학습 결과, 가짜 피처 (git 제외) | |
 | `docs/` | 그림 | |
 
-API 키는 `.env` 에 `ANTHROPIC_API_KEY=...` 로 적는다 (git 제외).
+음성은 API 없이 돈다: 이름은 자모 편집거리로 맞추고 (`name_match.py`), 이름이 그대로 들리지 않았으면 맞는지 되묻는다.
+API 키는 `client.py` 가 글로 받은 지시를 나눌 때만 쓴다. `.env` 에 `ANTHROPIC_API_KEY=...` 로 적는다 (git 제외).
 
 ## 실행 (이 폴더에서)
 

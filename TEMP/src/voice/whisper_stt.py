@@ -9,7 +9,7 @@
     text = WhisperSTT().transcribe(record())
 처음 실행할 때 모델 (약 1.6 GB) 을 받아 둔다. 말소리가 없으면 빈 문자열이다.
 
-엔진은 faster-whisper (CTranslate2) 다. NVIDIA GPU 가 있으면 cuda (float16), 없으면 cpu (int8) 로 돈다.
+엔진은 faster-whisper (CTranslate2) 다. NVIDIA GPU 는 cuda (float16), 애플 실리콘 Mac 은 mps (float16), 둘 다 없으면 cpu (int8) 로 돈다.
 Linux 에서 마이크를 쓰려면: sudo apt install libportaudio2
 """
 
@@ -37,7 +37,14 @@ def pick_device(name: str) -> str:
         return name
     import ctranslate2
 
-    return "cuda" if ctranslate2.get_cuda_device_count() > 0 else "cpu"
+    if ctranslate2.get_cuda_device_count() > 0:
+        return "cuda"
+    try:  # 애플 실리콘 Mac 의 GPU. M4 에서 1 마디에 cpu 5.3 초, mps 1.8 초
+        if sys.platform == "darwin" and ctranslate2.get_supported_compute_types("mps"):
+            return "mps"
+    except ValueError:  # mps 를 모르는 ctranslate2
+        pass
+    return "cpu"
 
 
 class WhisperSTT:
@@ -46,8 +53,15 @@ class WhisperSTT:
         from faster_whisper import WhisperModel
 
         self.device = pick_device(device)
-        self.compute_type = compute_type or ("float16" if self.device == "cuda" else "int8")
-        self.model = WhisperModel(model, device=self.device, compute_type=self.compute_type)
+        self.compute_type = compute_type or ("int8" if self.device == "cpu" else "float16")
+        try:
+            self.model = WhisperModel(model, device=self.device, compute_type=self.compute_type)
+        except (RuntimeError, ValueError) as e:
+            if device != "auto" or self.device != "mps":
+                raise
+            log(f"  Mac GPU 를 쓸 수 없어 CPU 로 돌림 (느림): {e}")
+            self.device, self.compute_type = "cpu", "int8"
+            self.model = WhisperModel(model, device="cpu", compute_type="int8")
         self.language, self.hint = language, hint
 
     def transcribe(self, audio: np.ndarray) -> str:
@@ -136,8 +150,8 @@ def main() -> None:
     ap.add_argument("--loop", action="store_true", help="계속 반복")
     ap.add_argument("--language", default="ko", help="ko, en ... 또는 auto (기본 ko)")
     ap.add_argument("--no-hint", action="store_true", help="낱말 힌트를 쓰지 않는다")
-    ap.add_argument("--device", default="auto", help="auto, cuda, cpu")
-    ap.add_argument("--compute-type", help="기본 cuda=float16, cpu=int8")
+    ap.add_argument("--device", default="auto", help="auto, cuda, mps, cpu")
+    ap.add_argument("--compute-type", help="기본 cuda, mps=float16, cpu=int8")
     ap.add_argument("--model", default=MODEL)
     ap.add_argument("--mic", help="마이크 번호 또는 이름")
     ap.add_argument("--list-devices", action="store_true", help="마이크 목록")

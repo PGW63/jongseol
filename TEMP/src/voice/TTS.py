@@ -19,7 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # 이 파일을 �
 from common.ports import TTS_ADDR  # noqa: E402
 from voice.voice_link import DONE, SPEAK, START_TRIGGER, decode  # noqa: E402
 
-GREETING = "네, 무엇을 도와드릴까요?"
+GREETING = "네, 어떤 분의 약을 준비해드릴까요?"
 
 
 class Speaker:
@@ -30,11 +30,24 @@ class Speaker:
         self.sd, self.tts = import_sounddevice(), TTS(auto_download=True)
         self.style = self.tts.get_voice_style(voice_name=voice)
         self.speed, self.volume, self.device = speed, volume, device
+        self.cache: dict[str, np.ndarray] = {}
+
+    def synth(self, text: str) -> np.ndarray:
+        """한 번 만든 말은 다시 만들지 않는다. 앞 무음 (약 0.4 초) 은 잘라 바로 들리게 한다."""
+        if text not in self.cache:
+            wav, _ = self.tts.synthesize(text, voice_style=self.style, total_steps=5, lang="ko", speed=self.speed)
+            wav = wav.reshape(-1)
+            loud = np.flatnonzero(np.abs(wav) > 0.01)
+            if len(loud):
+                wav = wav[max(0, loud[0] - int(0.05 * self.tts.sample_rate)):]
+            if len(self.cache) >= 100:
+                self.cache.pop(next(iter(self.cache)))
+            self.cache[text] = np.clip(wav * self.volume, -1, 1)
+        return self.cache[text]
 
     def speak(self, text: str) -> None:
         """다 말할 때까지 돌아오지 않는다."""
-        wav, _ = self.tts.synthesize(text, voice_style=self.style, lang="ko", speed=self.speed)
-        wav = np.clip(wav.reshape(-1) * self.volume, -1, 1)
+        wav = self.synth(text)
         self.sd.play(wav, self.tts.sample_rate, device=self.device)
         # sd.wait() 는 스피커가 멈추면 (절전, 블루투스 끊김) 영영 안 돌아온다
         end = time.monotonic() + len(wav) / self.tts.sample_rate + 3.0
@@ -106,6 +119,7 @@ def main() -> None:
     if a.say:
         sp.speak(a.say)
         return
+    sp.synth(a.greeting)  # 첫 대답이 늦지 않게 미리 만들어 둔다
     server = TTSServer(sp.speak, a.addr, a.greeting)
     print(f"대기 중 ({a.addr}). 끝내려면 Ctrl-C", flush=True)
     server.run()
