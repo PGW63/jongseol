@@ -97,7 +97,7 @@ class TestLoop(unittest.TestCase):
         self.assertEqual(run([], [OPEN])[1].signals, [0, 1])
         self.assertEqual(run([], [POUCH])[1].signals, [1])
         r, l = run(feats(POUCH, [.9] * 3, 1) + feats(TABLET, [.9] * 3, 10), [POUCH, TABLET])
-        self.assertEqual((r, l.signals), ("done", [0, 1]))
+        self.assertEqual((r, l.signals), ("done", [0, 1, 2]))  # 2 는 전부 완료일 때만
 
     def test_load_plan(self):
         with tempfile.TemporaryDirectory() as d:
@@ -155,7 +155,7 @@ class TestZmq(unittest.TestCase):
             self.assertEqual(r, want)
             texts = [m["text"] for m in srv.received]
             self.assertEqual(texts, [OPEN, POUCH, CLOSE, "done"] if not never else [OPEN, "timeout"])
-            self.assertEqual(srv.signals, [1, 0] if not never else [1])
+            self.assertEqual(srv.signals, [1, 0, 2] if not never else [1])
 
 
 if __name__ == "__main__":

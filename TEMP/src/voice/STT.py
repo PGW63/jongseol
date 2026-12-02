@@ -14,8 +14,9 @@
     4. StartTrigger && Running: 다시 듣고 누구의 약인지 이름의 소리로 고른다 (name_match.py).
        이름이 그대로 들리지 않았으면 맞는지 물어보고, "네" 라고 해야 진행한다
     5. person.json 에서 그 사람의 약을 읽어 인스트럭션 생성 -> voice_plan.json 저장, 결과를 JSON 한 줄로 stdout 에
+    6. Subtask 리스트를 서버의 B(client.py --serve)에 보낸다 (client/plan_link.py). B 가 받았다고 답해야 "준비해 드리겠습니다"
        그다음 StartTrigger = False 로 돌아가 다시 "누렁아" 를 기다린다
-로봇은 움직이지 않는다. 만든 계획은 client/client.py --plan outputs/voice_plan.json 으로 실행한다.
+--no-server 면 6 을 건너뛴다. 그때는 만든 계획을 client/client.py --plan outputs/voice_plan.json 으로 직접 실행한다.
 """
 
 import argparse
@@ -31,7 +32,8 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # 이 파일을 바로 실행해도 다른 폴더를 찾게 한다
 from voice.instruction import Person, PersonError, build, load_people  # noqa: E402
 from common.paths import PERSON_FILE, VOICE_PLAN_FILE  # noqa: E402
-from common.ports import TTS_ADDR  # noqa: E402
+from common.ports import PLAN_ADDR, TTS_ADDR  # noqa: E402
+from client.plan_link import BUSY, NO_ROBOT, NO_SERVER, TIMEOUT, PlanClient  # noqa: E402
 from voice.name_match import CANCEL, CONFIRM, SURE, TRIGGER, UNCLEAR, decide, decide_reply, has_trigger  # noqa: E402
 from voice.voice_link import SPEAK, START_TRIGGER, TTSClient  # noqa: E402
 from voice.whisper_stt import HINT, RATE, WhisperSTT, import_sounddevice, load_audio, log, mic_rate, resample  # noqa: E402
@@ -115,10 +117,11 @@ class Mic:
 
 
 class VoiceApp:
-    """mic: listen(timeout), flush() / stt: transcribe(audio) / tts: say(kind, text)"""
+    """mic: listen(timeout), flush() / stt: transcribe(audio) / tts: say(kind, text)
+    planner: send(person, subtasks) -> (받았는지, 이유). None 이면 파일에만 저장한다."""
 
-    def __init__(self, mic, stt, tts, people: list[Person], drawer: list[str], out: Path = VOICE_PLAN_FILE):
-        self.mic, self.stt, self.tts, self.drawer, self.out = mic, stt, tts, drawer, out
+    def __init__(self, mic, stt, tts, people: list[Person], drawer: list[str], out: Path = VOICE_PLAN_FILE, planner=None):
+        self.mic, self.stt, self.tts, self.drawer, self.out, self.planner = mic, stt, tts, drawer, out, planner
         self.people, self.pending = people, None  # pending: 맞는지 물어보고 답을 기다리는 사람
         self.running, self.start_trigger, self.retry = True, False, 0
 
@@ -200,9 +203,27 @@ class VoiceApp:
         tmp.write_text(json.dumps(result["subtasks"], indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         tmp.replace(self.out)
         print(json.dumps(result, ensure_ascii=False), flush=True)
+        if self.planner is not None:
+            ok, reason = self.planner.send(person.name, result["subtasks"])
+            result["sent"] = ok
+            if not ok:
+                log(f"  서버가 계획을 받지 않음: {reason}")
+                self.say(SPEAK, REFUSED.get(reason, REFUSED[""]))
+                return result
+            log("  서버가 계획을 받음")
         meds = ", ".join(person.medicines)
         self.say(SPEAK, f"{person.name} 님의 약, {meds}{object_particle(meds)} 준비해 드리겠습니다.")
         return result
+
+
+# 서버(B)가 계획을 받지 않았을 때 하는 말 (이유는 client/plan_link.py)
+REFUSED = {
+    BUSY: "지금 다른 약을 준비하고 있어요. 끝나면 다시 불러 주세요.",
+    NO_ROBOT: "로봇이 연결되어 있지 않아 시작하지 못했어요.",
+    NO_SERVER: "로봇 서버에 연결되지 않아 시작하지 못했어요.",
+    TIMEOUT: "로봇 서버가 답하지 않아 시작하지 못했어요.",
+    "": "로봇 서버가 요청을 받지 않았어요.",
+}
 
 
 def object_particle(word: str) -> str:
@@ -234,6 +255,8 @@ def main() -> None:
     ap.add_argument("--person", type=Path, default=PERSON_FILE)
     ap.add_argument("--out", type=Path, default=VOICE_PLAN_FILE)
     ap.add_argument("--tts", default=TTS_ADDR, help="TTS 서버 주소")
+    ap.add_argument("--server", default=PLAN_ADDR, help="계획을 보낼 B(client.py --serve) 주소 (기본: SERVER_HOST)")
+    ap.add_argument("--no-server", action="store_true", help="계획을 보내지 않고 파일에만 저장")
     ap.add_argument("--mic", help="마이크 번호 또는 이름 (whisper_stt.py --list-devices)")
     ap.add_argument("--device", default="auto", help="Whisper: auto, cuda, cpu, mps")
     ap.add_argument("--compute-type")
@@ -254,7 +277,10 @@ def main() -> None:
     log(f"Whisper 준비됨: {stt.device} ({stt.compute_type})")
     tts = TTSClient(args.tts)
     mic = FileMic(args.files) if args.files else Mic(int(args.mic) if args.mic and args.mic.isdigit() else args.mic)
-    app = VoiceApp(mic, stt, tts, people, drawer, args.out)
+    planner = None if args.no_server else PlanClient(args.server)
+    if planner:
+        log(f"계획을 보낼 곳: {args.server}")
+    app = VoiceApp(mic, stt, tts, people, drawer, args.out, planner)
     log(f"'{TRIGGER}' 라고 불러 주세요. 끝내려면 Ctrl-C")
     try:
         while True:
@@ -264,6 +290,8 @@ def main() -> None:
     finally:
         mic.close()
         tts.close()
+        if planner:
+            planner.close()
 
 
 if __name__ == "__main__":

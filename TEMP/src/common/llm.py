@@ -1,12 +1,10 @@
 """Claude Haiku 에 물어 JSON 을 받는 공통 코드 (client.py)."""
 
 import json
-import os
-from pathlib import Path
 
 import anthropic
 
-from common.paths import ENV_FILE
+from common.env import load_env  # noqa: F401  (client.py 가 여기서 가져간다)
 
 MODEL = "claude-haiku-5-5"
 # 생각(thinking) 토큰도 여기에 포함되므로 넉넉하게 둔다
@@ -15,16 +13,6 @@ MAX_TOKENS = 8000
 
 class LLMError(RuntimeError):
     pass
-
-
-def load_env(path: Path = ENV_FILE) -> None:
-    """.env 의 KEY=값 을 환경변수로 올린다. 이미 있는 환경변수는 덮지 않는다."""
-    if not path.exists():
-        return
-    for line in path.read_text(encoding="utf-8").splitlines():
-        key, sep, value = line.strip().partition("=")
-        if sep and not key.startswith("#"):
-            os.environ.setdefault(key.strip(), value.strip().strip("\"'"))
 
 
 def ask_json(api: anthropic.Anthropic, system: str, prompt: str, schema: dict, effort: str = "medium") -> dict:

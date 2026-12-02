@@ -1,0 +1,16 @@
+{
+  "_comment": "컴퓨터2 의 signal_receiver.py 가 신호를 받으면 실행하는 명령. 리스트 한 칸이 인자 하나라 따옴표를 따로 쓰지 않는다. port, 카메라 번호, duration 은 컴퓨터2 에 맞게 고친다. 처음 한 번은 receiver 없이 이 명령을 직접 돌려 동작을 확인한다.",
+  "command": [
+    "lerobot-rollout",
+    "--robot.type=so101_follower",
+    "--robot.port=COM8",
+    "--robot.id=follower2",
+    "--robot.cameras={wrist: {type: opencv, index_or_path: 2, width: 640, height: 480, fps: 30}}",
+    "--policy.path=Gom-sy/act_follower2_cup",
+    "--policy.n_action_steps=50",
+    "--strategy.type=base",
+    "--task=Pick up the cup and hand it over to the person.",
+    "--duration=30",
+    "--display_data=false"
+  ]
+}

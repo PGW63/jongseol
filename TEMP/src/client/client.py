@@ -3,12 +3,16 @@
     ../.venv/bin/python src/client/client.py "서랍 열고 약 파우치 꺼내서 트레이에 놓은 다음 서랍 닫아줘" --mlp outputs/runs/mlp/mlp.pt
     ../.venv/bin/python src/client/client.py --plan outputs/plan.json --mlp outputs/runs/mlp/mlp.pt     # API 없이 저장해 둔 리스트로
     ../.venv/bin/python src/client/client.py "..." --plan-only                          # 분해만 하고 끝
+    ../.venv/bin/python src/client/client.py --serve --mlp outputs/runs/mlp/mlp.pt      # 서버에 상주: STT 가 보내는 계획을 받을 때마다 실행
 
     (API 키는 TEMP/.env 에 ANTHROPIC_API_KEY=... 로 적는다. 환경변수가 있으면 그것을 먼저 쓴다)
 
 B-1 Init: task.json 로드 -> Claude Haiku 로 분해 (plan.json 에도 저장) -> MLP 로드 -> ZMQ 연결 -> 첫 Subtask 전송
 B-2 Loop: 피처 수신 -> 지시문이 다르면 버림 -> MLP -> 임계값 이상이 연속 K 번이면 다음 Subtask
 B-4     : 남은 Subtask(실행 중인 것 포함)에 "light wood tray" 가 없으면 신호 0, "cup" 이 없으면 신호 1 (각각 한 번)
+          마지막 Subtask 까지 완료되면 신호 2 (타임아웃, 오류로 끝나면 보내지 않는다). 컴퓨터2 는 2 를 받으면 follower2 ACT 를 시작한다
+--serve : PLAN_PORT 에 bind 하고 STT 의 계획을 기다린다. 받으면 검사 -> C 연결 확인 -> 답 -> B-2 실행 -> 다시 기다림
+          실행 중에 들어온 계획은 "busy" 로 바로 거절한다
 어떻게 끝나든 (전부 완료, 타임아웃, 오류, Ctrl-C) 로봇에 stop 을 보낸다.
 """
 
@@ -24,9 +28,10 @@ import anthropic
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # 이 파일을 바로 실행해도 다른 폴더를 찾게 한다
 from common.paths import OUTPUTS, PLAN_FILE, TASK_FILE  # noqa: E402
-from common.ports import FEATURE_ADDR, ROBOT_ADDR, SIGNAL_ADDR  # noqa: E402
+from common.ports import BIND_ALL, FEATURE_ADDR, PLAN_PORT, ROBOT_ADDR, SIGNAL_ADDR, addr  # noqa: E402
 from common.llm import MODEL, LLMError, ask_json, load_env  # noqa: E402, F401  (MODEL 은 시험에서 쓴다)
 from client.link import INSTRUCTION, STOP, Link, LinkError, unpack_feature  # noqa: E402
+from client.plan_link import BUSY, NO_ROBOT, PlanServer  # noqa: E402
 from completion.mlp import CompletionPredictor  # noqa: E402
 
 # 이보다 긴 계획은 잘못 만든 것으로 본다
@@ -116,6 +121,8 @@ class RobotTaskClient:
 
 # 남은 Subtask 에 이 말이 없으면 보내는 신호 (B-4)
 SIGNALS = {0: "light wood tray", 1: "cup"}
+# 마지막 Subtask 까지 완료됐을 때 보내는 신호
+ALL_DONE = 2
 
 
 class SubtaskLoop:
@@ -186,6 +193,8 @@ class SubtaskLoop:
                 if not remaining:
                     reason = "done"
                     self.check_signals(remaining)
+                    ok = self.link.send_signal(ALL_DONE)
+                    print(f"  신호 {ALL_DONE} (전부 완료)" + ("" if ok else " - 수신측이 없어 보내지 못함"))
                     return reason
                 self.start(self.index + 1)
                 self.check_signals(remaining)
@@ -217,6 +226,70 @@ def make_plan(args) -> list[str]:
     return subtasks
 
 
+class BusyLink:
+    """실행 중에도 계획 소켓을 비워서, 들어온 계획을 바로 "busy" 로 거절한다. 나머지는 Link 그대로."""
+
+    def __init__(self, link: Link, plans: PlanServer):
+        self.link, self.plans = link, plans
+
+    def send_robot(self, kind: str, text: str) -> None:
+        self.link.send_robot(kind, text)
+
+    def send_signal(self, value: int) -> bool:
+        return self.link.send_signal(value)
+
+    def recv_feature(self, timeout: float) -> bytes | None:
+        self.plans.reject_waiting(BUSY)
+        return self.link.recv_feature(timeout)
+
+
+def serve_one(plans: PlanServer, make_link: Callable[[], Link], predictor: CompletionPredictor, tasks: list[str],
+              timeout: float, wait: float = 0.5) -> str | None:
+    """계획 1개를 받아 실행. 받은 게 없으면 None, 거절했으면 "rejected", 실행했으면 SubtaskLoop.run() 의 결과."""
+    got = plans.recv(wait)
+    if got is None:
+        return None
+    who, m = got
+    print(f"계획 받음: {m.get('person', '')} {m['subtasks']}", flush=True)
+    try:
+        subtasks = check_plan({"subtasks": m["subtasks"], "unsupported": []}, tasks)
+    except PlanError as e:
+        print(f"  거절: {e}", flush=True)
+        plans.reply(who, m["id"], False, f"bad_plan: {e}")
+        return "rejected"
+    try:
+        link = make_link()
+    except LinkError as e:
+        print(f"  거절: {e}", flush=True)
+        plans.reply(who, m["id"], False, NO_ROBOT)
+        return "rejected"
+    plans.reply(who, m["id"], True)
+    try:
+        for i, s in enumerate(subtasks, 1):
+            print(f"{i}. {s}")
+        return SubtaskLoop(BusyLink(link, plans), predictor, subtasks, timeout).run()
+    finally:
+        link.close()
+
+
+def serve(args, predictor: CompletionPredictor) -> None:
+    tasks = load_tasks(args.tasks)
+    plans = PlanServer(args.plan_bind)
+    print(f"계획 대기 중: {plans.addr}  (C {args.robot}, A 피처 {args.feature}, 신호 {args.signal or '없음'}). 끝내려면 Ctrl-C",
+          flush=True)
+    try:
+        while True:
+            try:
+                result = serve_one(plans, lambda: Link(args.robot, args.feature, args.signal or None), predictor, tasks,
+                                   args.timeout)
+            except LinkError as e:  # 실행 중에 C 가 끊겼다. 서버는 계속 기다린다
+                result = f"통신 실패 ({e})"
+            if result is not None:
+                print(f"결과: {result}. 다음 계획을 기다립니다.", flush=True)
+    finally:
+        plans.close()
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("prompt", nargs="?", help="롱시퀀스 지시 (없으면 입력받는다)")
@@ -229,7 +302,9 @@ def main() -> None:
     ap.add_argument("--timeout", type=float, default=60.0, help="Subtask 하나의 제한 시간 초 (기본 60)")
     ap.add_argument("--robot", default=ROBOT_ADDR, help="C 주소")
     ap.add_argument("--feature", default=FEATURE_ADDR, help="A 의 피처 주소")
-    ap.add_argument("--signal", default=SIGNAL_ADDR, help="신호 수신측 주소 (임시). 빈 문자열이면 안 보냄")
+    ap.add_argument("--signal", default=SIGNAL_ADDR, help="신호 수신측(컴퓨터2) 주소. 빈 문자열이면 안 보냄")
+    ap.add_argument("--serve", action="store_true", help="상주하며 STT 가 보내는 계획을 받아 실행한다")
+    ap.add_argument("--plan-bind", default=addr(PLAN_PORT, BIND_ALL), help="--serve 에서 계획을 받을 bind 주소")
     args = ap.parse_args()
 
     def interrupt(*_):
@@ -238,6 +313,12 @@ def main() -> None:
     signal.signal(signal.SIGTERM, interrupt)  # kill 로 꺼도 stop 을 보낸다
     link = None
     try:
+        if args.serve:
+            if not args.mlp.exists():
+                sys.exit(f"MLP 가중치가 없습니다: {args.mlp} (src/completion/train_mlp.py 로 먼저 학습)")
+            predictor = CompletionPredictor.load(args.mlp)
+            print(f"MLP 로드: 임계값 {predictor.threshold}, 연속 K = {predictor.k}")
+            return serve(args, predictor)
         subtasks = make_plan(args)
         for i, s in enumerate(subtasks, 1):
             print(f"{i}. {s}")
