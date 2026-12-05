@@ -19,12 +19,14 @@ import numpy as np
 
 from autogen.context import Context
 from autogen.expert import Segment
-from autogen.kinematics import FIXED_JAW_Z, GRIP_CLOSED, frame, grip_for_gap, tilted, top_down
+from autogen.kinematics import GRIP_CLOSED, grip_for_gap, tilted, tip_ext, top_down
 from autogen.scene import SHOULDER_XY, TABLE_Z
 from teleop.randomizer import _rot, convex_hull, separated
 
 Z = np.array([0.0, 0.0, 1.0])
-MAX_GAP = 0.10  # 이보다 넓게 벌리는 계획은 하지 않는다 (그리퍼 1.2 rad 근처)
+MAX_GAP = 0.072  # 이보다 넓게 벌리는 계획은 하지 않는다 (평행 링크 그리퍼 최대 7.46 cm)
+CLEAR = -0.004  # 자유 이동 중에는 다른 물체와 이만큼(4 mm) 더 떨어져 지나간다
+PAD_HALF = 0.010  # 패드·손가락 두께의 절반. 기울여 잡으면 이만큼 아래로 더 내려온다
 
 
 class Infeasible(Exception):
@@ -67,11 +69,19 @@ def solve(ctx: Context, q_seed: np.ndarray, pos: np.ndarray, R: np.ndarray, rot_
     return q
 
 
+def solve_loose(ctx: Context, q_seed: np.ndarray, pos: np.ndarray, R: np.ndarray, rot_tol: float = 0.9) -> np.ndarray:
+    """지나가는 점: 위치만 맞으면 되고 손이 좀 기울어도 된다."""
+    q, pe, re = ctx.arm.ik(q_seed, pos, R, iters=150, rot_weight=0.03)
+    if pe > 0.006 or re > rot_tol:
+        raise Infeasible(f"경유점 IK 실패 (위치 {pe * 1000:.1f} mm, 자세 {np.degrees(re):.0f} 도)")
+    return q
+
+
 def speed(ctx: Context) -> dict:
     """에피소드마다 다른 '조작자 속도'. task.plan 전에 한 번 뽑는다."""
     if not hasattr(ctx, "_speed"):
         k = ctx.rng.uniform(0.7, 1.35)
-        ctx._speed = {"lin": 0.15 * k, "ang": 0.9 * k, "k": float(k)}
+        ctx._speed = {"lin": 0.13 * k, "ang": 0.75 * k, "k": float(k)}
     return ctx._speed
 
 
@@ -87,6 +97,24 @@ def maybe_pause(ctx: Context, segs: list, phase: str, p: float = 0.25) -> None:
     """사람처럼 가끔 잠깐 멈칫한다."""
     if ctx.rng.random() < p:
         segs.append(Segment("hold", float(ctx.rng.uniform(0.1, 0.45)), phase))
+
+
+def tucked_ways(ctx: Context, qa: np.ndarray, qb: np.ndarray, keep_pitch: bool = False) -> list[list[np.ndarray]]:
+    """팔을 접고 돌아가는 경유점 후보 (left 카메라처럼 높은 장애물 밑/안쪽으로 지나갈 때).
+
+    keep_pitch: 물체를 들고 있을 때. 손의 기울기를 qa, qb 사이로 유지한다.
+    """
+    out = []
+    for lift, elbow in ctx.rng.permutation([(-1.0, 1.0), (-1.3, 1.3), (-1.5, 1.25), (-1.2, 0.8), (-1.6, 1.5), (-1.4, 0.9)]):
+        def tuck(f: float) -> np.ndarray:
+            q = qa + f * (qb - qa)
+            pitch = q[1:4].sum()
+            q[1] = lift + ctx.rng.uniform(-0.06, 0.06)
+            q[2] = elbow + ctx.rng.uniform(-0.06, 0.06)
+            q[3] = pitch - q[1] - q[2] if keep_pitch else np.clip(q[3], 0.2, 1.2)
+            return ctx.arm.clip(q)
+        out += [[tuck(0.5)], [tuck(0.1), tuck(0.9)]]
+    return out
 
 
 def approach(ctx: Context, q_now: np.ndarray, q_goal: np.ndarray, grip: float | None,
@@ -118,20 +146,26 @@ def approach(ctx: Context, q_now: np.ndarray, q_goal: np.ndarray, grip: float | 
     if dist > 0.12 and ctx.rng.random() < 0.6:
         heights = heights[1:] + heights[:1]  # 멀면 대개 경유점을 쓴다
     first_allow = allow | (start_touch if not lift else set())
-    for h in heights:
-        way = []
-        if h is not None:
+    def ways():
+        for h in heights:
+            if h is None:
+                yield []
+                continue
             mid = (p_from + p_goal) / 2
             mid[2] = max(p_from[2], p_goal[2]) + h
             try:
-                q_via = solve(ctx, q_from, mid, slerp(R_now, R_goal, 0.5), rot_tol=0.6, allow=allow)
+                yield [solve(ctx, q_from, mid, slerp(R_now, R_goal, 0.5), rot_tol=0.6, allow=allow)]
             except Infeasible:
                 continue
-            q_via[5] = q_from[5] if grip is None else (q_from[5] + grip) / 2
-            way.append(q_via)
+        yield from tucked_ways(ctx, q_from, q_goal)
+
+    for way in ways():
+        for i, q_via in enumerate(way):
+            f = (i + 1) / (len(way) + 1)
+            q_via[5] = q_from[5] if grip is None else q_from[5] + f * (grip - q_from[5])
         way.append(q_goal)
         legs = [q_from] + way
-        if any(ctx.path_clear(a, b, first_allow if i == 0 else allow) for i, (a, b) in enumerate(zip(legs, legs[1:]))):
+        if any(ctx.path_clear(a, b, first_allow if i == 0 else allow, margin=CLEAR if i else 0.001) for i, (a, b) in enumerate(zip(legs, legs[1:]))):
             continue
         segs = []
         if lift:
@@ -143,15 +177,35 @@ def approach(ctx: Context, q_now: np.ndarray, q_goal: np.ndarray, grip: float | 
     raise Infeasible("접근 경로가 막힘")
 
 
+def return_segments(ctx: Context, q_now: np.ndarray, q_end: np.ndarray) -> list[Segment]:
+    """일을 마치고 물러나 쉬는 자세로 돌아간다."""
+    segs = approach(ctx, q_now, q_end, float(q_end[5]))
+    for s in segs:
+        s.phase = "return"
+    return segs
+
+
 def check_path(ctx: Context, qs: list[np.ndarray], allow: set[str], what: str,
-               jaw_allow: set[str] = frozenset()) -> None:
+               jaw_allow: set[str] = frozenset(), margin: float = 0.001) -> None:
     for a, b in zip(qs, qs[1:]):
-        hit = ctx.path_clear(a, b, allow, jaw_allow=jaw_allow)
+        hit = ctx.path_clear(a, b, allow, jaw_allow=jaw_allow, margin=margin)
         if hit:
             raise Infeasible(f"{what} 경로가 {hit} 와 겹침")
 
 
 # ── 잡기 후보 ──────────────────────────────────────────────────────────
+
+
+# 씬에 있는 실물 물체의 단순화된 치수 (m). body 원점 = 바닥 가운데 (scene_trolley.xml)
+SUPPORT = {"trolley", "pill_rest3"}  # 물건을 받치는 면 (트롤리, 도마): 집을 때 손가락이 닿아도 된다
+OBJECTS = {
+    "medicine1": {"type": "cyl", "radius": 0.0252, "half_z": 0.012},  # 노란 크림통
+    "medicine2": {"type": "box", "half": [0.0095, 0.0240], "half_z": 0.0118, "yaw_deg": 34.2, "axes": (0,)},  # 액상 파우치 (흰색)
+    "medicine3": {"type": "box", "half": [0.0093, 0.0163], "half_z": 0.0137},  # 투명 약봉지
+    "medicine4": {"type": "cyl", "radius": 0.007, "half_z": 0.0035, "max_pitch": 10, "low": 0.001},  # 발포정 (낮아서 거의 수직으로 잡는다)
+    "medicine5": {"type": "cyl", "radius": 0.0137, "half_z": 0.0325},  # 노란 안약병
+    "stick": {"type": "box", "half": [0.0158, 0.0833], "half_z": 0.0095},
+}
 
 
 def object_shape(ctx: Context, name: str) -> dict:
@@ -163,16 +217,25 @@ def object_shape(ctx: Context, name: str) -> dict:
         if p["shape"] == "cylinder":
             return {"type": "cyl", "center": pos, "R": R, "radius": p["size"][0], "half_z": p["size"][1]}
         return {"type": "box", "center": pos, "R": R, "half": np.array(p["size"]), "half_z": p["size"][2]}
-    if name == "cup":
-        # 컵: 바깥 반지름 3.7 cm, 높이 9 cm, body 원점이 바닥 가운데
-        handle = ctx.points("cup", collision_only=False)
-        hz = 0.045
+    if name in OBJECTS:
+        o = OBJECTS[name]
+        hz = o["half_z"]
         center = pos + R @ np.array([0, 0, hz])
-        # 손잡이 방향: 몸통 반지름 밖으로 나간 점들의 평균
-        rel = handle[:, :2] - center[:2]
-        far = rel[np.linalg.norm(rel, axis=1) > 0.042]
-        hdir = far.mean(0) / np.linalg.norm(far.mean(0)) if len(far) else None
-        return {"type": "cyl", "center": center, "R": R, "radius": 0.037, "half_z": hz, "handle": hdir}
+        R = R @ _rz(np.radians(o.get("yaw_deg", 0.0)))  # 메쉬의 긴 변이 body 축과 어긋난 만큼
+        if o["type"] == "cyl" and abs(R[2, 2]) < 0.5:  # 누워 있는 병: 긴 쪽이 y 인 상자로 본다
+            ax = R[:, 2].copy()
+            ax[2] = 0
+            ax /= np.linalg.norm(ax)
+            F = np.stack([np.cross(ax, Z), ax, Z], 1)
+            rad = o["radius"]
+            c = center.copy()
+            c[2] = max(c[2], TABLE_Z + rad)
+            return {"type": "box", "center": c, "R": F, "half": np.array([rad, hz, rad]), "half_z": rad,
+                    "max_pitch": o.get("max_pitch", 70), "low": o.get("low", 0.0025)}
+        extra = {"max_pitch": o.get("max_pitch", 70), "low": o.get("low", 0.0025), "axes": o.get("axes", (0, 1))}
+        if o["type"] == "cyl":
+            return {"type": "cyl", "center": center, "R": R, "radius": o["radius"], "half_z": hz, **extra}
+        return {"type": "box", "center": center, "R": R, "half": np.array([*o["half"], hz]), "half_z": hz, **extra}
     raise Infeasible(f"{name} 은 집을 수 없는 물체")
 
 
@@ -182,7 +245,7 @@ def grasp_options(ctx: Context, shape: dict) -> list[dict]:
     phi = np.arctan2(c[1] - SHOULDER_XY[1], c[0] - SHOULDER_XY[0])
     tangent = phi + np.pi / 2
     opts = []
-    pitches = np.radians([0, 10, 20, 30, 40, 50, 60, 70])
+    pitches = np.radians([p for p in (0, 5, 10, 15, 20, 30, 40, 50, 60, 70) if p <= shape.get("max_pitch", 70)])
     if shape["type"] == "cyl":
         w = 2 * shape["radius"]
         for p, flip in [(p, f) for p in pitches for f in (0.0, np.pi)]:
@@ -199,9 +262,9 @@ def grasp_options(ctx: Context, shape: dict) -> list[dict]:
             opts.append({"R": R, "width": w, "pitch": float(p)})
     else:
         half = shape["half"]
-        for axis in (0, 1):
+        for axis in shape.get("axes", (0, 1)):  # 0: 짧은 쪽으로 잡기
             w = 2 * half[axis]
-            if w > MAX_GAP - 0.025:
+            if w > MAX_GAP - 0.018:
                 continue
             ax = shape["R"][:, axis].copy()
             ax[2] = 0
@@ -228,41 +291,41 @@ def plan_grasp(ctx: Context, name: str, q_now: np.ndarray) -> dict:
     order = sorted(range(len(opts)), key=lambda i: opts[i]["pitch"] + ctx.rng.uniform(0, np.radians(25)))
     allow = {name}
     last = None
-    for i in order[:10]:
+    why: list[str] = []
+    for i in order[:14]:
         o = opts[i]
         R, w = o["R"], o["width"]
         a, cz = R[:, 0], R[:, 2]
         hz = shape["half_z"]
-        # 잡는 높이: 물체 윗부분 (손가락 끝이 바닥에 닿지 않게)
+        # 패드 끝 높이: 물체 윗면에서 depth 만큼 아래 (바닥에 닿지 않게)
         top = shape["center"][2] + hz
-        depth = ctx.rng.uniform(0.018, 0.032)
-        g = shape["center"].copy()
-        g[2] = max(top - depth * max(np.cos(o["pitch"]), 0.4), TABLE_Z + 0.012)
-        if name == "cup":
-            g[2] = shape["center"][2] + ctx.rng.uniform(-0.005, 0.02)
-        d_in = ctx.rng.uniform(0.008, 0.02) if o["pitch"] > 0 else 0.0
-        open_gap = min(MAX_GAP, w + ctx.rng.uniform(0.025, 0.045))
-        if open_gap < w + 0.018:
+        depth = ctx.rng.uniform(0.020, 0.027)
+        cosp, sinp = max(np.cos(o["pitch"]), 0.3), np.sin(o["pitch"])
+        tip_z = max(top - depth * max(cosp, 0.5), max(TABLE_Z, shape["center"][2] - hz) + shape.get("low", 0.0025) + PAD_HALF * sinp)
+        mid = shape["center"].copy()
+        mid[2] = max((tip_z + top) / 2, tip_z)
+        open_gap = min(MAX_GAP, w + ctx.rng.uniform(0.020, 0.034))
+        if open_gap < w + 0.012:
             continue
-        # 물체를 고정 조에 딱 붙이지 않고 두 조 사이 조금 고정 조 쪽에 둔다 (움직이는 조가 내려오며 치지 않게)
-        z_obj = FIXED_JAW_Z + w / 2 + (open_gap - w) * ctx.rng.uniform(0.3, 0.45)
-        site = g + a * d_in - cz * z_obj
-        if site[2] < TABLE_Z + 0.008:
-            continue
+        g_open, g_hold = grip_for_gap(open_gap), grip_for_gap(w)
+        # 손가락 축이 물체 가운데를 지나고 패드 끝이 tip_z 에 오게. 링크가 돌며 끝이 앞뒤로 움직이므로 벌렸을 때/닫았을 때 site 가 다르다
+        tip = mid + a * (mid[2] - tip_z) / cosp + cz * (open_gap - w) * ctx.rng.uniform(-0.12, 0.12)
+        site = tip - a * tip_ext(g_hold)
+        site_open = tip - a * tip_ext(g_open)
         try:
-            q_grasp = solve(ctx, q_now, site, R, check_collision=False)
+            q_grasp = solve(ctx, q_now, site_open, R, check_collision=False)
             # 바로 위(접근 방향 뒤쪽)는 손목 한계로 안 닿는 경우가 많다. 거리를 줄여 가며, 자세는 조금 양보한다
             q_pre = pre = None
             for back in (ctx.rng.uniform(0.05, 0.09), 0.045, 0.035):
                 try:
-                    pre = site - a * back
+                    pre = site_open - a * back
                     q_pre = solve(ctx, q_grasp, pre, R, rot_tol=0.45)
                     break
                 except Infeasible:
                     q_pre = None
             if q_pre is None:
                 raise Infeasible("잡기 전 자세 IK 실패")
-            q_pre[5] = grip_for_gap(open_gap)
+            q_pre[5] = q_grasp[5] = g_open
             lift = q_lift = None
             for up in (ctx.rng.uniform(0.07, 0.13), 0.05, 0.035):
                 try:
@@ -274,27 +337,30 @@ def plan_grasp(ctx: Context, name: str, q_now: np.ndarray) -> dict:
             if q_lift is None:
                 raise Infeasible("들기 자세 IK 실패")
             # 내려가는 길과 조를 닫는 동안 다른 물건(컵 손잡이 등)에 닿지 않는지
-            q_closed = q_grasp.copy()
-            q_closed[5] = grip_for_gap(w)
-            check_path(ctx, [q_pre, q_grasp, q_closed], set(), "잡기", jaw_allow=allow | {"trolley"})
+            q_closed = solve(ctx, q_grasp, site, R, check_collision=False)
+            q_closed[5] = g_hold
+            check_path(ctx, [q_pre, q_grasp, q_closed], set(), "잡기", jaw_allow=allow | SUPPORT)
         except Infeasible as e:
-            last = e
+            last = str(e)  # 예외 자체를 들고 있으면 씬 모델이 해제되지 않는다
+            why.append(f"{np.degrees(o['pitch']):.0f}도: {last}")
             continue
         obj_pos, obj_quat = ctx.pose(name)
         return {
-            "name": name, "q_pre": q_pre, "q_grasp": q_grasp, "q_lift": q_lift, "pre": pre, "site": site, "lift": lift, "R": R,
-            "width": w, "open": grip_for_gap(open_gap), "close": max(GRIP_CLOSED, grip_for_gap(w - 0.02)),
+            "name": name, "q_pre": q_pre, "q_grasp": q_grasp, "q_lift": q_lift, "pre": pre, "site": site, "site_open": site_open,
+            "lift": lift, "R": R,
+            "width": w, "open": g_open, "hold": g_hold, "close": max(GRIP_CLOSED, grip_for_gap(w - 0.02)),
             "pitch": o["pitch"], "obj_pos": obj_pos, "obj_quat": obj_quat, "shape": shape,
         }
+    ctx.why = why
     raise Infeasible(f"잡기 자세 없음 ({last})")
 
 
 def grasp_segments(ctx: Context, g: dict, q_now: np.ndarray, name: str) -> list[Segment]:
     segs = approach(ctx, q_now, g["q_pre"], g["open"], allow={name})
-    segs.append(Segment("cart", cart_time(ctx, g["pre"], g["site"], slow=0.6), "descend", pos=g["site"], R=g["R"],
+    segs.append(Segment("cart", cart_time(ctx, g["pre"], g["site_open"], slow=0.6), "descend", pos=g["site_open"], R=g["R"],
                         precise=True))
     maybe_pause(ctx, segs, "descend", 0.3)
-    segs.append(Segment("hold", ctx.rng.uniform(0.4, 0.7), "grasp", grip=g["close"], precise=True))
+    segs.append(Segment("cart", ctx.rng.uniform(0.5, 0.8), "grasp", pos=g["site"], R=g["R"], grip=g["close"], precise=True))
     segs.append(Segment("hold", ctx.rng.uniform(0.1, 0.3), "grasp", precise=True))
     segs.append(Segment("cart", cart_time(ctx, g["site"], g["lift"], slow=0.7), "lift", pos=g["lift"],
                         R=ctx.arm.fk(g["q_lift"])[1]))
@@ -329,7 +395,8 @@ def footprint_radius(shape: dict) -> float:
 
 
 def place_segments(ctx: Context, g: dict, target_obj: np.ndarray, q_now: np.ndarray, release_gap: float,
-                   phase: str = "place", container: list[str] | None = None) -> tuple[list[Segment], dict]:
+                   phase: str = "place", container: list[str] | None = None,
+                   strict: bool = False, tilt: float = 0.0) -> tuple[list[Segment], dict]:
     """잡은 상태로 target_obj (물체 중심 목표) 로 옮겨 내려놓고 뺀다."""
     shape = g["shape"]
     obj0 = shape["center"]
@@ -338,11 +405,18 @@ def place_segments(ctx: Context, g: dict, target_obj: np.ndarray, q_now: np.ndar
     phi1 = np.arctan2(target_obj[1] - SHOULDER_XY[1], target_obj[0] - SHOULDER_XY[0])
     Rz = _rz(phi1 - phi0)
     R = Rz @ g["R"]
-    off = Rz @ (g["site"] - obj0)
+    if tilt:
+        # 손을 바깥쪽으로 tilt 만큼 더 기울인다 (물체도 같이 기운다). 높은 곳은 수직으로 닿지 않는다
+        tv = np.array([-np.sin(phi1), np.cos(phi1), 0.0])
+        K = np.array([[0, -tv[2], tv[1]], [tv[2], 0, -tv[0]], [-tv[1], tv[0], 0]])
+        R = (np.eye(3) - np.sin(tilt) * K + (1 - np.cos(tilt)) * K @ K) @ R
+    off = R @ g["R"].T @ (g["site"] - obj0)
     site = target_obj + off
     above = site + Z * ctx.rng.uniform(0.04, 0.08)
     carry_h = max(g["lift"][2], above[2]) + ctx.rng.uniform(0.0, 0.03)
     closed = g["close"]
+    # 벌리면 손가락 끝이 앞으로 나가므로 그만큼 손을 물리며 놓는다
+    site_rel = site - R[:, 0] * (tip_ext(release_gap) - tip_ext(g["hold"]))
     q_lift = g["q_lift"].copy()
     q_lift[5] = closed
     q_site = solve(ctx, q_lift, site, R, check_collision=False)
@@ -359,7 +433,7 @@ def place_segments(ctx: Context, g: dict, target_obj: np.ndarray, q_now: np.ndar
     q_ret = None
     for back, up in ((ctx.rng.uniform(0.05, 0.08), ctx.rng.uniform(0.02, 0.05)), (0.04, 0.02), (0.03, 0.01)):
         try:
-            retreat = site - R[:, 0] * back + Z * up
+            retreat = site_rel - R[:, 0] * back + Z * up
             q_ret = solve(ctx, q_site, retreat, R, rot_tol=0.45, check_collision=False)
             break
         except Infeasible:
@@ -367,35 +441,72 @@ def place_segments(ctx: Context, g: dict, target_obj: np.ndarray, q_now: np.ndar
     if q_ret is None:
         raise Infeasible("빼기 자세 IK 실패")
     R_above, R_ret = ctx.arm.fk(q_above)[1], ctx.arm.fk(q_ret)[1]
-    q_open = q_site.copy()
+    q_open = solve(ctx, q_site, site_rel, R, check_collision=False)
     q_open[5] = q_ret[5] = release_gap
-    # 옮기기는 관절 공간에서 (끝점 직선 경로는 작업 영역 밖으로 나가기 쉽다). 가운데에 높은 경유점 하나
+    q_site[5] = q_above[5] = g["hold"]
+    if strict and container:
+        # 용기 안까지 내려놓을 때: 손가락이 용기 벽에 닿으면 안 된다
+        hit = set(ctx.robot_collides(q_site, {g["name"]})) | set(ctx.robot_collides(q_open, {g["name"]}))
+        if hit:
+            raise Infeasible(f"용기 안에서 {sorted(hit)} 와 겹침")
+    # 옮기기는 관절 공간에서 (끝점 직선 경로는 작업 영역 밖으로 나가기 쉽다). 가운데에 높은 경유점 하나.
+    # 든 물체도 손에 붙여서 같이 검사한다 (긴 물체가 컵 같은 것을 치지 않게). 막히면 더 높이/옆으로 돌아간다
+    from autogen.kinematics import slerp
     p_lift = g["lift"]
-    legs = [q_lift]
-    if np.linalg.norm(above[:2] - p_lift[:2]) > 0.08:
-        mid = (p_lift + above) / 2
-        mid[2] = carry_h + ctx.rng.uniform(0.0, 0.03)
-        side = np.cross(Z, above - p_lift)
-        if np.linalg.norm(side) > 1e-6:
-            mid += side / np.linalg.norm(side) * ctx.rng.uniform(-0.03, 0.03)
-        try:
-            from autogen.kinematics import slerp
-            q_mid = solve(ctx, q_lift, mid, slerp(g["R"], R, 0.5), rot_tol=0.3, check_collision=False)
-            q_mid[5] = closed
-            legs.append(q_mid)
-        except Infeasible:
-            pass
-    legs.append(q_above)
-    # 잡은 물체 자체와 놓을 곳(용기)은 닿아도 된다. 지금 상태 기준이라 옮긴 뒤의 물체 위치는 반영되지 않는다
     near = {g["name"], *(container or [])}
-    check_path(ctx, legs, near, "옮기기")
-    check_path(ctx, [q_above, q_site, q_open], {g["name"]}, "내려놓기", jaw_allow=near | {"trolley"})
-    check_path(ctx, [q_open, q_ret], near, "빼기")
+    p_g, R_g = g["site"], g["R"]
+    ctx.held = (g["name"], R_g.T @ (g["obj_pos"] - p_g), R_g.T @ _quat_mat(g["obj_quat"]))
+    try:
+        legs, blocked = None, []
+        dist = np.linalg.norm(above[:2] - p_lift[:2])
+        for k in range(6):
+            way = []
+            if dist > 0.08 or k:
+                mid = (p_lift + above) / 2
+                mid[2] = carry_h + ctx.rng.uniform(0.0, 0.03) + 0.025 * k
+                side = np.cross(Z, above - p_lift)
+                if np.linalg.norm(side) > 1e-6:
+                    mid += side / np.linalg.norm(side) * ctx.rng.uniform(-0.03, 0.03) * (1 + k)
+                try:
+                    q_mid = solve_loose(ctx, q_lift, mid, slerp(g["R"], R, 0.5))
+                except Infeasible as e:
+                    blocked.append(str(e))
+                    continue
+                q_mid[5] = closed
+                way = [q_mid]
+            cand = [q_lift, *way, q_above]
+            hit = next((h for i, (a, b) in enumerate(zip(cand, cand[1:]))
+                        if (h := ctx.path_clear(a, b, {g["name"]}, margin=CLEAR,
+                                                jaw_allow=set(container or []) if i == len(cand) - 2 else set()))), None)
+            if hit is None:
+                legs = cand
+                break
+            blocked.append((hit, "경유" if way else "직행"))
+        for way in tucked_ways(ctx, q_lift, q_above, keep_pitch=True) if legs is None else []:
+            for w in way:
+                w[5] = closed
+            cand = [q_lift, *way, q_above]
+            # 접은 자세에서는 긴 물체가 팔에 닿기 쉬워 손가락 말고는 물체와 닿으면 안 된다
+            if not any(ctx.path_clear(a, b, set(), margin=0.001,
+                                      jaw_allow={g["name"], *(container or [])} if i == len(cand) - 2 else {g["name"]})
+                       for i, (a, b) in enumerate(zip(cand, cand[1:]))):
+                legs = cand
+                break
+        if legs is None:
+            raise Infeasible(f"옮기기 경로가 막힘 {blocked[-1:]}")
+        check_path(ctx, [q_above, q_site], {g["name"]}, "내려놓기", jaw_allow=near | SUPPORT)
+        # 물체를 들어 올리는 길
+        check_path(ctx, [g["q_grasp"], g["q_lift"]], {g["name"], *SUPPORT}, "들기")
+    finally:
+        ctx.held = None
+    check_path(ctx, [q_site, q_open], {g["name"]}, "놓기", jaw_allow=near | SUPPORT)
+    check_path(ctx, [q_open, q_ret], {g["name"]}, "빼기", jaw_allow=near)
     segs = [Segment("joint", joint_time(ctx, a, b), "transport", q=b) for a, b in zip(legs, legs[1:])]
     maybe_pause(ctx, segs, "transport")
     segs.append(Segment("cart", cart_time(ctx, above, site, slow=0.6), phase, pos=site, R=R, precise=True))
     segs.append(Segment("hold", ctx.rng.uniform(0.35, 0.6), "release", grip=release_gap, precise=True))
-    segs.append(Segment("cart", cart_time(ctx, site, retreat, slow=0.8), "retreat", pos=retreat, R=R_ret))
+    segs[-1].kind, segs[-1].pos, segs[-1].R = "cart", site_rel, R
+    segs.append(Segment("cart", cart_time(ctx, site_rel, retreat, slow=0.8), "retreat", pos=retreat, R=R_ret))
     return segs, {"site": site, "R": R}
 
 
@@ -404,7 +515,8 @@ def place_segments(ctx: Context, g: dict, target_obj: np.ndarray, q_now: np.ndar
 
 class Task:
     name = "base"
-    max_seconds = 25.0
+    kind = None  # 검증 방식 (checks.py). None 이면 name 과 같다
+    max_seconds = 32.0
 
     def __init__(self):
         self.spec: dict = {"task": self.name}
@@ -418,12 +530,7 @@ class Task:
 
 
 def graspables(ctx: Context) -> list[str]:
-    out = []
-    for n in ctx.props:
-        out.append(n)
-    if "cup" in ctx.info.present:
-        out.append("cup")
-    return out
+    return list(ctx.props) + [n for n in OBJECTS if n in ctx.info.present]
 
 
 class Pick(Task):
@@ -527,26 +634,104 @@ class PlaceIn(Task):
         r = footprint_radius(shape)
         # 안쪽 여유 안에서 조금 흩뜨린 목표
         if cg["shape"] == "circle":
-            jitter = ctx.rng.uniform(-1, 1, 2) * max(0.0, cg["radius"] - r - 0.006) * 0.5
+            xys = [np.array(cg["center"]) + ctx.rng.uniform(-1, 1, 2) * max(0.0, cg["radius"] - r - 0.006) * 0.4]
         else:
             lim = np.maximum(np.array(cg["half"]) - r - 0.01, 0.0)
-            jitter = _rot(cg["yaw"]) @ (ctx.rng.uniform(-1, 1, 2) * lim * 0.6)
-        xy = np.array(cg["center"]) + jitter
-        target = np.array([*xy, cg["rim_z"] + shape["half_z"] + ctx.rng.uniform(0.012, 0.025)])
-        segs = grasp_segments(ctx, g, q, self.obj)
-        place, _ = place_segments(ctx, g, target, g["q_lift"], g["open"], phase="place",
-                                  container=[self.container])
-        segs += place
+            Rt = _rot(cg["yaw"])
+            xys = [np.array(cg["center"]) + Rt @ (ctx.rng.uniform(-1, 1, 2) * lim * 0.6)]
+            # 멀어서 안 닿으면 같은 트레이 안에서 로봇 쪽으로 당긴 자리
+            near = Rt.T @ (SHOULDER_XY - np.array(cg["center"]))
+            near = near / np.abs(near).max()
+            for k in (0.6, 0.95):
+                xys.append(np.array(cg["center"]) + Rt @ (np.clip(near + ctx.rng.uniform(-0.15, 0.15, 2), -1, 1) * lim * k))
+        grasp = grasp_segments(ctx, g, q, self.obj)
+        # 패드 끝이 물체 바닥보다 얼마나 위에 있나 (놓을 때 손가락이 들어가는 깊이)
+        bottom_rim = cg["rim_z"] + ctx.rng.uniform(0.006, 0.014)
+        tries: list[tuple] = []  # (물체 바닥 높이, 용기 벽까지 검사, 더 기울일 각)
+        if cg["shape"] == "rect":  # 트레이: 바닥까지 내려놓기를 먼저, 안 되면 벽 바로 위에서
+            for tl in np.radians([0, 12, 25]):
+                tries.append((cg["floor_z"] + ctx.rng.uniform(0.004, 0.009) + r * np.sin(tl), True, tl))
+            tries.append((cg["floor_z"] + 0.018, True, 0.0))
+            tries += [(bottom_rim + r * np.sin(tl), False, tl) for tl in np.radians([0, 12, 25, 40])]
+        else:
+            # 컵: 패드 끝이 림보다 위에 있어야 벌릴 때 벽을 밀지 않는다
+            tries += [(bottom_rim + 0.004, False, tl) for tl in np.radians(ctx.rng.permutation([25, 40, 55]).tolist() + [10, 0])]
+        release = g["open"] if cg["shape"] == "rect" else grip_for_gap(g["width"] + ctx.rng.uniform(0.016, 0.024))
+        last = None
+        for xy, (bottom, strict, tilt) in ((xy, t) for xy in xys for t in tries):
+            try:
+                target = np.array([*xy, bottom + shape["half_z"]])
+                place, _ = place_segments(ctx, g, target, g["q_lift"], release, phase="place",
+                                          container=[self.container], strict=strict, tilt=tilt)
+                break
+            except Infeasible as e:
+                last = str(e)  # 예외 자체를 들고 있으면 씬 모델이 해제되지 않는다
+        else:
+            raise Infeasible(f"놓을 자세 없음 ({last})")
+        segs = grasp + place
+        if self.obj in OBJECTS:
+            self.spec["center_local"] = [0.0, 0.0, OBJECTS[self.obj]["half_z"]]
         self.spec.update(object=self.obj, container=self.container, container_geom=cg, lift_min=round(max(0.02, 0.6 * float(g["lift"][2] - g["site"][2])), 3),
                          grasp_deadline=12.0, pitch_deg=float(np.degrees(g["pitch"])), width=g["width"])
         return segs
 
 
+class ObjectTo(PlaceIn):
+    """정해진 실물 물체를 정해진 용기에 넣는다. 지시문은 고정."""
+
+    kind = "place_in"
+    obj = ""
+    container = ""
+    text = ""
+
+    def setup(self, ctx):
+        self.instruction = self.text
+        return self.obj in ctx.info.present and self.container in ctx.info.present
+
+
+class PouchToTray(ObjectTo):
+    name, obj, container = "pouch_to_tray", "medicine3", "pill_tray"
+    text = "Pick up the medicine pouch and place it on the light wood tray."
+
+
+class SachetToTray(ObjectTo):
+    name, obj, container = "sachet_to_tray", "medicine2", "pill_tray"
+    text = "Pick up the long liquid medicine sachet and place it on the light wood tray."
+
+
+class CreamToTray(ObjectTo):
+    name, obj, container = "cream_to_tray", "medicine1", "pill_tray"
+    text = "Pick up the yellow cream container and place it on the light wood tray."
+
+
+class EyeDropToTray(ObjectTo):
+    name, obj, container = "eyedrop_to_tray", "medicine5", "pill_tray"
+    text = "Pick up the yellow and white eye drop bottle and place it on the light wood tray."
+
+
+class TabletToCup(ObjectTo):
+    name, obj, container = "tablet_to_cup", "medicine4", "cup"
+    text = "Pick up the small round white effervescent tablet and place it in the cup."
+
+
+class StickToTray(ObjectTo):
+    name, obj, container = "stick_to_tray", "stick", "pill_tray"
+    text = "Pick up the stick and place it on the light wood tray."
+
+
+def radial_frame(p: np.ndarray, down: float) -> np.ndarray:
+    """p 를 어깨에서 바라보며 down 만큼 아래로 기울인 손 자세 (5 자유도 팔이 낼 수 있는 방향)."""
+    phi = np.arctan2(p[1] - SHOULDER_XY[1], p[0] - SHOULDER_XY[0])
+    return tilted(phi + np.pi / 2, np.pi / 2 - down, phi)
+
+
 class DrawerTask(Task):
+    drawers = ("lower", "upper")
+
     def setup(self, ctx):
         if "drawer" not in ctx.info.present:
             return False
-        opts = [w for w in ("lower", "upper") if self._wants(ctx.joint_q(f"drawer_{w}_slide"))]
+        opts = [w for w in self.drawers if self._wants(ctx.joint_q(f"drawer_{w}_slide"))]
         if not opts:
             return False
         self.which = str(ctx.rng.choice(opts))
@@ -574,42 +759,46 @@ class OpenDrawer(DrawerTask):
         knob, u = self.knob(ctx)
         # 손잡이 쪽으로 (u 반대) 약간 아래로 기울여 다가가고, 조는 좌우에서 손잡이를 잡는다
         last = None
-        for down in ctx.rng.permutation(np.radians([10, 20, 30, 40, 50])):
-            a = -u * np.cos(down) - Z * np.sin(down)
-            c = np.cross(Z, u)
-            if ctx.rng.random() < 0.5:
-                c = -c
-            R = frame(a, c)
+        for down in ctx.rng.permutation(np.radians([22, 30, 35, 40, 45, 50])):
+            R = radial_frame(knob, down)
+            a = R[:, 0]
             w = 0.02
-            site = knob + a * ctx.rng.uniform(0.004, 0.010) - R[:, 2] * (FIXED_JAW_Z + w / 2)
-            pre = site - a * ctx.rng.uniform(0.05, 0.08)
+            # 패드 끝이 손잡이 가운데를 조금 지나게. 조를 닫으면 끝이 조금 물러나므로 닫은 자세 기준
+            g_open, g_hold = grip_for_gap(ctx.rng.uniform(0.036, 0.05)), grip_for_gap(w)
+            tip = knob + a * ctx.rng.uniform(0.001, 0.004)
+            site = tip - a * tip_ext(g_hold)
+            site_open = tip - a * tip_ext(g_open)
+            pre = site_open - a * ctx.rng.uniform(0.05, 0.08)
             open_now = ctx.joint_q(self.joint)
-            pull = min(0.165 - open_now, ctx.rng.uniform(0.09, 0.15))
+            pull = min(0.165 - open_now, ctx.rng.uniform(0.07, 0.13))
             pulled = site + u * pull
-            release_back = pulled - a * ctx.rng.uniform(0.06, 0.09) + Z * ctx.rng.uniform(0.03, 0.05)
+            R_pull = radial_frame(knob + u * pull, down)
+            # 손가락이 손잡이 양옆에 있으므로 벌린 뒤 위로 뺀다 (가까이 당긴 자리에서는 뒤로 뺄 여유가 없다)
+            release_back = pulled - R_pull[:, 0] * ctx.rng.uniform(0.01, 0.03) + Z * ctx.rng.uniform(0.05, 0.075)
             try:
                 q_pre = solve(ctx, q, pre, R)
-                q_pre[5] = grip_for_gap(ctx.rng.uniform(0.04, 0.06))
-                q_site = solve(ctx, q_pre, site, R, check_collision=False)
-                q_pull = solve(ctx, q_site, pulled, R, check_collision=False)
-                q_back = solve(ctx, q_pull, release_back, R, check_collision=False)
-                q_closed = q_site.copy()
-                q_closed[5] = GRIP_CLOSED
+                q_pre[5] = g_open
+                q_site = solve(ctx, q_pre, site_open, R, check_collision=False)
+                q_pull = solve(ctx, q_site, pulled, R_pull, rot_tol=0.2, check_collision=False)
+                q_back = solve(ctx, q_pull, release_back, R_pull, rot_tol=0.5, check_collision=False)
+                q_site[5] = g_open
+                q_closed = solve(ctx, q_site, site, R, check_collision=False)
+                q_closed[5] = g_hold
                 jaw = {f"drawer_{self.which}", "drawer_case"}
                 check_path(ctx, [q_pre, q_site, q_closed], set(), "손잡이 잡기", jaw_allow=jaw)
                 # 당기는 동안 서랍도 같이 오므로, 서랍과 열린 뒤 자리는 손목 쪽만 본다
-                q_pull[5] = q_back[5] = GRIP_CLOSED
+                q_pull[5] = q_back[5] = g_hold
                 check_path(ctx, [q_closed, q_pull], {f"drawer_{self.which}"}, "당기기", jaw_allow={"drawer_case"})
                 check_path(ctx, [q_pull, q_back], {f"drawer_{self.which}"}, "빼기")
             except Infeasible as e:
-                last = e
+                last = str(e)  # 예외 자체를 들고 있으면 씬 모델이 해제되지 않는다
                 continue
             segs = approach(ctx, q, q_pre, q_pre[5], allow=set())
-            segs.append(Segment("cart", cart_time(ctx, pre, site, slow=0.5), "descend", pos=site, R=R, precise=True))
-            segs.append(Segment("hold", ctx.rng.uniform(0.4, 0.6), "grasp", grip=GRIP_CLOSED - 0.05, precise=True))
-            segs.append(Segment("cart", cart_time(ctx, site, pulled, slow=0.45, min_t=1.2), "pull", pos=pulled, R=R))
+            segs.append(Segment("cart", cart_time(ctx, pre, site_open, slow=0.5), "descend", pos=site_open, R=R, precise=True))
+            segs.append(Segment("cart", ctx.rng.uniform(0.5, 0.7), "grasp", pos=site, R=R, grip=GRIP_CLOSED, precise=True))
+            segs.append(Segment("cart", cart_time(ctx, site, pulled, slow=0.45, min_t=1.2), "pull", pos=pulled, R=R_pull))
             segs.append(Segment("hold", ctx.rng.uniform(0.3, 0.5), "release", grip=q_pre[5], precise=True))
-            segs.append(Segment("cart", cart_time(ctx, pulled, release_back), "retreat", pos=release_back, R=R))
+            segs.append(Segment("cart", cart_time(ctx, pulled, release_back), "retreat", pos=release_back, R=ctx.arm.fk(q_back)[1]))
             self.instruction = str(ctx.rng.choice([f"Open the {self.which} drawer.",
                                                    f"Pull the {self.which} drawer open."]))
             self.spec.update(joint=self.joint, drawer=f"drawer_{self.which}", start_open=open_now,
@@ -629,22 +818,22 @@ class CloseDrawer(DrawerTask):
         knob, u = self.knob(ctx)
         open_now = ctx.joint_q(self.joint)
         last = None
-        for down in ctx.rng.permutation(np.radians([15, 25, 35, 45, 55])):
-            a = -u * np.cos(down) - Z * np.sin(down)
-            R = frame(a, np.cross(Z, u))
+        for down in ctx.rng.permutation(np.radians([20, 28, 35, 42, 50])):
+            R = radial_frame(knob, down)
+            a = R[:, 0]
             # 닫힌 그리퍼 끝으로 서랍 앞면(손잡이 옆)을 민다
             lateral = np.cross(Z, u) * ctx.rng.uniform(-0.04, 0.04)
-            touch = knob + lateral + u * 0.012 + Z * ctx.rng.uniform(-0.01, 0.015)
-            pre = touch + u * ctx.rng.uniform(0.04, 0.07) + Z * 0.02
+            touch = knob + lateral + u * 0.012 + Z * ctx.rng.uniform(-0.01, 0.015) - a * tip_ext(GRIP_CLOSED)
+            pre = touch + u * ctx.rng.uniform(0.008, 0.025) + Z * ctx.rng.uniform(0.03, 0.05)
             # 위치 제어라 밀 때 조금 처지므로, 닫힌 자리보다 1~2 cm 더 들어가게 명령한다 (서랍 끝에서 멈춘다)
             pushed = touch - u * (open_now + ctx.rng.uniform(0.012, 0.022))
             back = pushed + u * ctx.rng.uniform(0.04, 0.07) + Z * 0.03
             try:
-                q_pre = solve(ctx, q, pre, R)
+                q_pre = solve(ctx, q, pre, R, rot_tol=0.3)
                 q_pre[5] = GRIP_CLOSED
                 q_t = solve(ctx, q_pre, touch, R, check_collision=False)
-                q_push = solve(ctx, q_t, pushed, R, check_collision=False)
-                q_back = solve(ctx, q_push, back, R, check_collision=False)
+                q_push = solve(ctx, q_t, pushed, R, rot_tol=0.2, check_collision=False)
+                q_back = solve(ctx, q_push, back, R, rot_tol=0.5, check_collision=False)
                 for q_ in (q_t, q_push, q_back):
                     q_[5] = GRIP_CLOSED
                 jaw = {f"drawer_{self.which}", "drawer_case"}
@@ -653,12 +842,12 @@ class CloseDrawer(DrawerTask):
                 check_path(ctx, [q_t, q_push], {f"drawer_{self.which}"}, "밀기", jaw_allow={"drawer_case"})
                 check_path(ctx, [q_push, q_back], {f"drawer_{self.which}"}, "빼기")
             except Infeasible as e:
-                last = e
+                last = str(e)  # 예외 자체를 들고 있으면 씬 모델이 해제되지 않는다
                 continue
             segs = approach(ctx, q, q_pre, GRIP_CLOSED)
             segs.append(Segment("cart", cart_time(ctx, pre, touch, slow=0.6), "descend", pos=touch, R=R, precise=True))
             segs.append(Segment("cart", cart_time(ctx, touch, pushed, slow=0.5, min_t=1.0), "push", pos=pushed, R=R))
-            segs.append(Segment("cart", cart_time(ctx, pushed, back), "retreat", pos=back, R=R))
+            segs.append(Segment("cart", cart_time(ctx, pushed, back), "retreat", pos=back, R=ctx.arm.fk(q_back)[1]))
             self.instruction = str(ctx.rng.choice([f"Close the {self.which} drawer.",
                                                    f"Push the {self.which} drawer closed."]))
             self.spec.update(joint=self.joint, drawer=f"drawer_{self.which}", start_open=open_now, close_max=0.015)
@@ -683,9 +872,8 @@ class PressBell(Task):
         last = None
         for pitch in np.radians([0, 10, 20, 30]):
             R = tilted(phi + np.pi / 2, pitch, phi)
-            # 닫은 조 사이(사이트 z 로 FIXED_JAW_Z 근처)가 벨 윗면 가운데에 오게
-            xy_off = R[:, 2] * (FIXED_JAW_Z + 0.004)
-            touch = np.array([center[0], center[1], z_top]) - xy_off
+            # 닫은 조 사이(사이트 원점)가 벨 윗면 가운데에 오게
+            touch = np.array([center[0], center[1], z_top]) - R[:, 0] * tip_ext(GRIP_CLOSED)
             touch[:2] += ctx.rng.uniform(-0.006, 0.006, 2)
             pressed = touch - Z * ctx.rng.uniform(0.008, 0.012)
             pre = touch + Z * ctx.rng.uniform(0.05, 0.09)
@@ -696,7 +884,7 @@ class PressBell(Task):
                 q_p[5] = GRIP_CLOSED
                 check_path(ctx, [q_pre, q_p], set(), "누르기", jaw_allow={"bell"})
             except Infeasible as e:
-                last = e
+                last = str(e)  # 예외 자체를 들고 있으면 씬 모델이 해제되지 않는다
                 continue
             segs = approach(ctx, q, q_pre, GRIP_CLOSED)
             segs.append(Segment("cart", cart_time(ctx, pre, touch, slow=0.7), "descend", pos=touch, R=R, precise=True))
@@ -709,4 +897,27 @@ class PressBell(Task):
         raise Infeasible(f"벨을 누를 자세 없음 ({last})")
 
 
-TASKS = {t.name: t for t in (Pick, PickPlace, PlaceIn, OpenDrawer, CloseDrawer, PressBell)}
+class OpenTheDrawer(OpenDrawer):
+    """상단 서랍만 (하단은 도마에 걸린다). 지시문 고정."""
+
+    name, kind, drawers = "open_the_drawer", "open_drawer", ("upper",)
+
+    def plan(self, ctx):
+        segs = super().plan(ctx)
+        self.instruction = "Open the Drawer."
+        return segs
+
+
+class CloseTheDrawer(CloseDrawer):
+    name, kind, drawers = "close_the_drawer", "close_drawer", ("upper",)
+
+    def plan(self, ctx):
+        segs = super().plan(ctx)
+        self.instruction = "Close the Drawer."
+        return segs
+
+
+# 트롤리 원자 작업 8 개 (models/atomic_tasks.json 과 같이 쓴다)
+ATOMIC = [OpenTheDrawer, CloseTheDrawer, PouchToTray, SachetToTray, CreamToTray, EyeDropToTray, TabletToCup,
+          StickToTray]
+TASKS = {t.name: t for t in (Pick, PickPlace, PlaceIn, OpenDrawer, CloseDrawer, PressBell, *ATOMIC)}

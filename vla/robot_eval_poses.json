@@ -1,0 +1,158 @@
+[
+ {
+  "name": "in_dist_0",
+  "category": "in_dist",
+  "from_episode": 22,
+  "joints_deg": [
+   -23.03,
+   -58.07,
+   15.52,
+   70.59,
+   5.49,
+   3.03
+  ]
+ },
+ {
+  "name": "in_dist_1",
+  "category": "in_dist",
+  "from_episode": 48,
+  "joints_deg": [
+   -29.1,
+   -95.69,
+   44.26,
+   65.58,
+   23.52,
+   2.87
+  ]
+ },
+ {
+  "name": "in_dist_2",
+  "category": "in_dist",
+  "from_episode": 69,
+  "joints_deg": [
+   2.99,
+   -79.69,
+   49.63,
+   98.37,
+   18.86,
+   19.27
+  ]
+ },
+ {
+  "name": "in_dist_3",
+  "category": "in_dist",
+  "from_episode": 49,
+  "joints_deg": [
+   -3.87,
+   -94.99,
+   47.78,
+   64.53,
+   38.02,
+   2.87
+  ]
+ },
+ {
+  "name": "workspace_0",
+  "category": "workspace",
+  "from_episode": 116,
+  "joints_deg": [
+   -64.67,
+   -22.85,
+   23.15,
+   86.8,
+   8.76,
+   0.0
+  ]
+ },
+ {
+  "name": "workspace_1",
+  "category": "workspace",
+  "from_episode": 419,
+  "joints_deg": [
+   -46.38,
+   -12.23,
+   -10.64,
+   38.84,
+   0.42,
+   0.0
+  ]
+ },
+ {
+  "name": "workspace_2",
+  "category": "workspace",
+  "from_episode": 168,
+  "joints_deg": [
+   13.9,
+   -7.29,
+   31.11,
+   6.41,
+   -68.22,
+   47.33
+  ]
+ },
+ {
+  "name": "workspace_3",
+  "category": "workspace",
+  "from_episode": 388,
+  "joints_deg": [
+   11.41,
+   -79.11,
+   34.71,
+   63.97,
+   20.0,
+   0.0
+  ]
+ },
+ {
+  "name": "near_object_0",
+  "category": "near_object",
+  "from_episode": 372,
+  "joints_deg": [
+   -29.4,
+   -75.74,
+   66.56,
+   59.45,
+   11.08,
+   0.0
+  ]
+ },
+ {
+  "name": "near_object_1",
+  "category": "near_object",
+  "from_episode": 480,
+  "joints_deg": [
+   -51.51,
+   -23.2,
+   24.65,
+   46.99,
+   -12.4,
+   0.0
+  ]
+ },
+ {
+  "name": "near_object_2",
+  "category": "near_object",
+  "from_episode": 304,
+  "joints_deg": [
+   -76.55,
+   -74.74,
+   76.54,
+   35.61,
+   -16.87,
+   0.0
+  ]
+ },
+ {
+  "name": "near_object_3",
+  "category": "near_object",
+  "from_episode": 348,
+  "joints_deg": [
+   -47.88,
+   -4.68,
+   -7.04,
+   61.93,
+   -32.18,
+   64.93
+  ]
+ }
+]

@@ -1,6 +1,6 @@
 <mujoco model="so101">
   <!-- MuJoCo Menagerie 의 robotstudio_so101/so101.xml 복사본 (메쉬는 assets/, 라이선스는 LICENSE).
-       바꾼 것: 재질 색 (그리퍼 = 보라, 나머지 = 검정), 손목 카메라 해상도 640x480,
+       바꾼 것: 재질 색 (그리퍼 = 보라, 나머지 = 검정), 그리퍼 = 평행 링크 그리퍼 (assets/linkage_gripper), 손목 카메라 해상도 640x480,
        <option> 삭제 (씬에 attach 하면 씬의 값이 쓰이므로 경고만 냈다). -->
   <compiler angle="radian" meshdir="assets" autolimits="true"/>
 
@@ -61,14 +61,19 @@
     <mesh file="base_so101_v2.stl"/>
     <mesh file="moving_jaw_so101_gripper_v1.stl"/>
     <mesh file="wrist_roll_follower_so101_camera_mount.stl"/>
-    <!-- 평행 그리퍼 (Robonine). 원본 STL 은 mm -->
-    <mesh name="pg_link5" file="parallel_gripper/link5_1.stl" scale="0.001 0.001 0.001"/>
-    <mesh name="pg_clamp_1" file="parallel_gripper/clamp_1.stl" scale="0.001 0.001 0.001"/>
-    <mesh name="pg_clamp_2" file="parallel_gripper/clamp_2.stl" scale="0.001 0.001 0.001"/>
-    <mesh name="pg_link5_frame_col" file="parallel_gripper/link5_frame_col.obj"/>
-    <mesh name="pg_link5_upper_col" file="parallel_gripper/link5_upper_col.obj"/>
-    <mesh name="pg_clamp_1_finger_col" file="parallel_gripper/clamp_1_finger_col.obj"/>
-    <mesh name="pg_clamp_2_finger_col" file="parallel_gripper/clamp_2_finger_col.obj"/>
+    <!-- 평행 링크 그리퍼 (assets/linkage_gripper/make_meshes.py) -->
+    <mesh name="lg_body" file="linkage_gripper/body.obj"/>
+    <mesh name="lg_servo" file="linkage_gripper/servo.obj"/>
+    <mesh name="lg_cam_mount_body" file="linkage_gripper/cam_mount_body.stl" scale="0.001 0.001 0.001"/>
+    <mesh name="lg_cam_mount_cover" file="linkage_gripper/cam_mount_cover.stl" scale="0.001 0.001 0.001"/>
+    <mesh name="lg_link_1" file="linkage_gripper/link_1.obj"/>
+    <mesh name="lg_link_2" file="linkage_gripper/link_2.obj"/>
+    <mesh name="lg_bar_1" file="linkage_gripper/bar_1.obj"/>
+    <mesh name="lg_bar_2" file="linkage_gripper/bar_2.obj"/>
+    <mesh name="lg_finger_1" file="linkage_gripper/finger_1.obj"/>
+    <mesh name="lg_finger_2" file="linkage_gripper/finger_2.obj"/>
+    <mesh name="lg_pad_1" file="linkage_gripper/pad_1.obj"/>
+    <mesh name="lg_pad_2" file="linkage_gripper/pad_2.obj"/>
     <!-- Gripper collision meshes. -->
     <mesh maxhullvert="64" file="wrist_roll_follower_so101_gripper_part0_v1.stl"/>
     <mesh maxhullvert="64" file="moving_jaw_so101_gripper_part0_v1.stl"/>
@@ -87,7 +92,9 @@
     <material name="wrist_roll_follower_so101_v1_material" rgba="0.52 0.22 0.82 1"/>
     <material name="moving_jaw_so101_v1_material" rgba="0.52 0.22 0.82 1"/>
     <material name="pg_frame_material" rgba="0.52 0.22 0.82 1"/>
-    <material name="pg_clamp_material" rgba="0.72 0.68 0.92 1"/>
+    <material name="lg_black" rgba="0.06 0.06 0.065 1" specular="0.2" shininess="0.2"/>
+    <material name="lg_dark" rgba="0.13 0.13 0.14 1" specular="0.3" shininess="0.3"/>
+    <material name="lg_white" rgba="0.85 0.83 0.76 1"/>
   </asset>
 
   <worldbody>
@@ -181,39 +188,82 @@
                 <joint axis="0 0 1" name="wrist_roll" type="hinge" range="-2.7438473 2.8412063" class="sts3215"/>
                 <inertial pos="0.000214 0.000245 -0.025187" mass="0.087"
                   fullinertia="2.75087e-05 4.33657e-05 3.45059e-05 -3.35241e-07 -5.7352e-06 -5.17847e-08"/>
-                <!-- ===== 평행 그리퍼 (Robonine SO-ARM100/101 Parallel Gripper, assets/parallel_gripper/README.md) =====
-                     parallel_gripper 바디 = URDF 의 link5_1 프레임. 메쉬 좌표는 URDF 그대로.
-                     gripper 서보(힌지 "gripper", 각도 범위는 기존과 같다)가 피니언을 돌리고, 두 조(clamp)는 랙으로 반대로 미끄러진다:
-                         조 변위 = 0.020051 m/rad * (gripper + 0.1)   (gripper = -0.1 = gripper_closed_safe 에서 두 조가 맞닿고, 1.745 에서 조 하나 37 mm 열림)
-                     아래 <equality> 가 이 관계를 건다. -->
-                <!-- 실제 wrist 카메라. Calibration-Result.xlsx 의 Wrist Cam (gripper 링크 기준 T_gripper_cam) -->
-                <camera name="wrist_cam" mode="fixed" pos="0.05243 -0.00145 -0.07242"
-                  xyaxes="-0.08426 -0.99622 0.02112 0.82319 -0.08154 -0.56189" fovy="58.717" resolution="640 480"/>
-                <!-- 집는 점: 두 손가락 끝 사이 -->
-                <site group="3" name="gripperframe" pos="-0.003 0 -0.115" quat="1 0 1 0"/>
+                <!-- ===== 평행 링크 그리퍼 (사진 보고 만든 것, assets/linkage_gripper) =====
+                     parallel_gripper 바디: x = 벌어지는 방향, -y = 손가락 끝 쪽, z = 두께.
+                     gripper 서보(각도 범위는 기존과 같다)가 좌우 링크를 반대로 돌리고, 손가락은 링크와 반대로 같은 각만큼 돌아 늘 평행을 유지한다 (아래 <equality>).
+                         링크 각 = 0.6246 rad/rad * gripper. gripper = -0.1 (gripper_closed_safe) 에서 패드가 맞닿고, 1.745 에서 손가락 하나가 37 mm 열린다
+                     모든 관절의 0 = gripper 0 인 자세 -->
+                <!-- wrist 카메라: 마운트 CAD 대로 (가운데, 아래로 30°). 위치는 실물 녹화 영상의 손가락과 맞춰 CAD 창 중심에서 3 mm 위.
+                     전 캘리 값(Calibration-Result.xlsx T_gripper_cam): pos="0.05243 -0.00145 -0.07242" xyaxes="-0.08426 -0.99622 0.02112 0.82319 -0.08154 -0.56189" -->
+                <camera name="wrist_cam" mode="fixed" pos="0.06379 0.00471 -0.06561"
+                  xyaxes="0.08188 -0.99661 0.00773 0.85441 0.0662 -0.51536" fovy="58.717" resolution="640 480"/>
+                <!-- 집는 점: 두 패드 사이 가운데, 패드 끝에서 0.5~1.1 cm 안쪽. +x = 손가락 방향, z = 벌어지는 방향 (parallel_gripper 바디에 정확히 맞춤) -->
+                <site group="3" name="gripperframe" pos="-0.002437 -0.001153 -0.120229" quat="0.472595 -0.517762 0.485579 0.522291"/>
                 <body name="parallel_gripper" pos="-0.000353 -0.00004 0.001248" quat="0.476823 0.481352 0.526519 0.513535">
                   <inertial pos="0.01 -0.03 0" mass="0.13" diaginertia="8e-05 6e-05 8e-05"/>
-                  <geom type="mesh" class="visual" mesh="pg_link5" pos="-0.007062 0.120627 -0.152066" material="pg_frame_material"/>
-                  <geom type="mesh" class="collision" mesh="pg_link5_frame_col"/>
-                  <geom type="mesh" class="collision" mesh="pg_link5_upper_col"/>
-                  <!-- 피니언 = gripper 서보 각도. 조는 equality 로 이 각도를 따라간다 -->
+                  <geom type="mesh" class="visual" mesh="lg_body" material="pg_frame_material"/>
+                  <geom type="mesh" class="collision" mesh="lg_body"/>
+                  <geom type="mesh" class="visual" mesh="lg_servo" material="lg_black"/>
+                  <!-- 카메라 마운트 (open_gripper_mount_with_cam.step). 모터 옆 나사구멍 4 개에 단다. CAD 의 -x = 손가락 쪽 (실물은 모터 홈과 반대로 끼운다) -->
+                  <geom type="mesh" class="visual" mesh="lg_cam_mount_body" material="lg_black" pos="0 -0.00866 0" quat="1 0 0 1"/>
+                  <geom type="mesh" class="visual" mesh="lg_cam_mount_cover" material="lg_black" pos="0 -0.00866 0" quat="1 0 0 1"/>
+                  <geom class="visual" type="cylinder" fromto="0 -0.0595 0.0662  0 -0.0629 0.0642" size="0.0065" material="lg_dark"/>
+                  <geom name="cam_clip_col" class="collision" type="box" pos="0 -0.0430 0.03125" size="0.0144 0.011 0.01175"/>
+                  <geom name="cam_case_col" class="collision" type="box" pos="0 -0.0613 0.0652" size="0.021 0.021 0.008" xyaxes="1 0 0 0 -0.5 0.866"/>
+                  <!-- 손목과 잇는 허브 / 서보 혼 / 커넥터 / 라벨 / 구멍 (보이기만) -->
+                  <geom class="visual" type="cylinder" fromto="0 0.001 0  0 -0.014 0" size="0.0125" material="pg_frame_material"/>
+                  <geom class="visual" type="cylinder" fromto="0 -0.0565 0.037  0 -0.0565 0.0392" size="0.0052" material="lg_dark"/>
+                  <geom class="visual" type="cylinder" fromto="0 -0.0565 0.037  0 -0.0565 0.0396" size="0.0022" material="lg_black"/>
+                  <geom class="visual" type="box" pos="-0.0052 -0.0435 0.0380" size="0.0047 0.0021 0.0012" material="lg_white"/>
+                  <geom class="visual" type="box" pos="0.0052 -0.0435 0.0380" size="0.0047 0.0021 0.0012" material="lg_white"/>
+                  <geom class="visual" type="box" pos="0 -0.0260 0.0385" size="0.0078 0.0048 0.0010" material="lg_dark"/>
+                  <geom class="visual" type="cylinder" fromto="0.0255 -0.0165 0.018  0.0255 -0.0165 0.0197" size="0.0022" material="lg_black"/>
+                  <geom class="visual" type="cylinder" fromto="0.0462 -0.0705 -0.0165  0.0462 -0.0705 0.0165" size="0.0062" material="pg_frame_material"/>
+                  <geom class="visual" type="cylinder" fromto="-0.0462 -0.0705 -0.0165  -0.0462 -0.0705 0.0165" size="0.0062" material="pg_frame_material"/>
+                  <!-- gripper 서보 각도. 링크는 equality 로 이 각도를 따라간다 -->
                   <body name="gripper_pinion">
                     <joint axis="0 1 0" name="gripper" type="hinge" range="-0.174533 1.7453292" class="sts3215"/>
                     <inertial pos="0 0 0" mass="0.005" diaginertia="1e-07 1e-07 1e-07"/>
                   </body>
-                  <body name="clamp_1" pos="-0.052134 -0.220077 -0.186037">
-                    <joint axis="0.999848 -0.000154 0.017451" name="clamp_1" type="slide" range="-0.0015 0.037"
-                      damping="0.5" armature="0.01" frictionloss="0"/>
-                    <inertial pos="0.105 0.12 0.215" mass="0.02" diaginertia="5e-06 5e-06 5e-06"/>
-                    <geom type="mesh" class="visual" mesh="pg_clamp_1" pos="0.045072 0.340704 0.033971" material="pg_clamp_material"/>
-                    <geom name="clamp_1_finger" type="mesh" class="collision_gripper" mesh="pg_clamp_1_finger_col"/>
+                  <body name="link_1" pos="0.04680 -0.069 0" quat="0.9601746 0 0 -0.2794008">
+                    <joint name="link_1" axis="0 0 1" type="hinge" range="-0.11 1.1" damping="0.002" armature="0.0002" frictionloss="0"/>
+                    <inertial pos="0 -0.017 0" mass="0.006" diaginertia="1e-06 3e-07 1e-06"/>
+                    <geom type="mesh" class="visual" mesh="lg_link_1" material="pg_frame_material"/>
+                    <geom name="link_1_col" type="mesh" class="collision_gripper" mesh="lg_link_1"/>
+                    <body name="finger_1" pos="0 -0.034 0" quat="0.9601746 0 0 0.2794008">
+                      <joint name="finger_1" axis="0 0 -1" type="hinge" range="-0.11 1.1" damping="0.002" armature="0.0002" frictionloss="0"/>
+                      <inertial pos="-0.012 -0.012 0" mass="0.014" diaginertia="2e-06 2e-06 2e-06"/>
+                      <geom type="mesh" class="visual" mesh="lg_finger_1" material="pg_frame_material"/>
+                      <geom type="mesh" class="visual" mesh="lg_pad_1" material="lg_black"/>
+                      <geom name="finger_1_col" type="mesh" class="collision_gripper" mesh="lg_finger_1"/>
+                      <geom name="pad_1" type="box" class="collision_gripper" pos="-0.0214 -0.0158 0" size="0.0051 0.0137 0.009"
+                        solref="0.004 1" solimp="0.95 0.99 0.001"/>
+                    </body>
                   </body>
-                  <body name="clamp_2" pos="0.072828 -0.222278 -0.183875">
-                    <joint axis="0.999848 -0.000154 0.017451" name="clamp_2" type="slide" range="-0.037 0.0015"
-                      damping="0.5" armature="0.01" frictionloss="0"/>
-                    <inertial pos="-0.02 0.12 0.215" mass="0.02" diaginertia="5e-06 5e-06 5e-06"/>
-                    <geom type="mesh" class="visual" mesh="pg_clamp_2" pos="-0.07989 0.342905 0.031809" material="pg_clamp_material"/>
-                    <geom name="clamp_2_finger" type="mesh" class="collision_gripper" mesh="pg_clamp_2_finger_col"/>
+                  <body name="bar_1" pos="0.03558 -0.069 0" quat="0.9601746 0 0 -0.2794008">
+                    <joint name="bar_1" axis="0 0 1" type="hinge" range="-0.11 1.1" damping="0.002" armature="0.0002" frictionloss="0"/>
+                    <inertial pos="0 -0.017 0" mass="0.003" diaginertia="5e-07 1e-07 5e-07"/>
+                    <geom type="mesh" class="visual" mesh="lg_bar_1" material="pg_frame_material"/>
+                  </body>
+                  <body name="link_2" pos="-0.04680 -0.069 0" quat="0.9601746 0 0 0.2794008">
+                    <joint name="link_2" axis="0 0 -1" type="hinge" range="-0.11 1.1" damping="0.002" armature="0.0002" frictionloss="0"/>
+                    <inertial pos="0 -0.017 0" mass="0.006" diaginertia="1e-06 3e-07 1e-06"/>
+                    <geom type="mesh" class="visual" mesh="lg_link_2" material="pg_frame_material"/>
+                    <geom name="link_2_col" type="mesh" class="collision_gripper" mesh="lg_link_2"/>
+                    <body name="finger_2" pos="0 -0.034 0" quat="0.9601746 0 0 -0.2794008">
+                      <joint name="finger_2" axis="0 0 1" type="hinge" range="-0.11 1.1" damping="0.002" armature="0.0002" frictionloss="0"/>
+                      <inertial pos="0.012 -0.012 0" mass="0.014" diaginertia="2e-06 2e-06 2e-06"/>
+                      <geom type="mesh" class="visual" mesh="lg_finger_2" material="pg_frame_material"/>
+                      <geom type="mesh" class="visual" mesh="lg_pad_2" material="lg_black"/>
+                      <geom name="finger_2_col" type="mesh" class="collision_gripper" mesh="lg_finger_2"/>
+                      <geom name="pad_2" type="box" class="collision_gripper" pos="0.0214 -0.0158 0" size="0.0051 0.0137 0.009"
+                        solref="0.004 1" solimp="0.95 0.99 0.001"/>
+                    </body>
+                  </body>
+                  <body name="bar_2" pos="-0.03558 -0.069 0" quat="0.9601746 0 0 0.2794008">
+                    <joint name="bar_2" axis="0 0 -1" type="hinge" range="-0.11 1.1" damping="0.002" armature="0.0002" frictionloss="0"/>
+                    <inertial pos="0 -0.017 0" mass="0.003" diaginertia="5e-07 1e-07 5e-07"/>
+                    <geom type="mesh" class="visual" mesh="lg_bar_2" material="pg_frame_material"/>
                   </body>
                 </body>
               </body>
@@ -224,13 +274,29 @@
     </body>
   </worldbody>
 
-  <!-- 평행 그리퍼: 랙-피니언. clamp = 0.020051 * (gripper + 0.1), 두 조는 반대 방향 -->
+  <!-- 평행 링크: 링크·가는 링크·손가락 모두 0.6246 * gripper (축 부호는 관절에 들어 있다) -->
   <equality>
-    <joint name="clamp_1_rack" joint1="clamp_1" joint2="gripper" polycoef="0.0020051 0.020051 0 0 0" solref="0.004 1"/>
-    <joint name="clamp_2_rack" joint1="clamp_2" joint2="gripper" polycoef="-0.0020051 -0.020051 0 0 0" solref="0.004 1"/>
+    <joint name="link_1_eq" joint1="link_1" joint2="gripper" polycoef="0 0.6246 0 0 0" solref="0.004 1"/>
+    <joint name="finger_1_eq" joint1="finger_1" joint2="gripper" polycoef="0 0.6246 0 0 0" solref="0.004 1"/>
+    <joint name="bar_1_eq" joint1="bar_1" joint2="gripper" polycoef="0 0.6246 0 0 0" solref="0.004 1"/>
+    <joint name="link_2_eq" joint1="link_2" joint2="gripper" polycoef="0 0.6246 0 0 0" solref="0.004 1"/>
+    <joint name="finger_2_eq" joint1="finger_2" joint2="gripper" polycoef="0 0.6246 0 0 0" solref="0.004 1"/>
+    <joint name="bar_2_eq" joint1="bar_2" joint2="gripper" polycoef="0 0.6246 0 0 0" solref="0.004 1"/>
   </equality>
   <contact>
-    <exclude body1="clamp_1" body2="clamp_2"/>
+    <!-- 그리퍼 안쪽 부품끼리 -->
+    <exclude body1="finger_1" body2="finger_2"/>
+    <exclude body1="link_1" body2="link_2"/>
+    <exclude body1="link_1" body2="finger_2"/>
+    <exclude body1="link_2" body2="finger_1"/>
+    <exclude body1="finger_1" body2="parallel_gripper"/>
+    <exclude body1="finger_2" body2="parallel_gripper"/>
+    <exclude body1="link_1" body2="parallel_gripper"/>
+    <exclude body1="link_2" body2="parallel_gripper"/>
+    <exclude body1="link_1" body2="gripper"/>
+    <exclude body1="link_2" body2="gripper"/>
+    <exclude body1="finger_1" body2="gripper"/>
+    <exclude body1="finger_2" body2="gripper"/>
   </contact>
 
   <actuator>
@@ -239,6 +305,7 @@
     <position class="sts3215" name="elbow_flex" joint="elbow_flex" ctrlrange="-1.69 1.69"/>
     <position class="sts3215" name="wrist_flex" joint="wrist_flex" ctrlrange="-1.65806 1.65806"/>
     <position class="sts3215" name="wrist_roll" joint="wrist_roll" ctrlrange="-2.74385 2.84121"/>
-    <position class="sts3215" name="gripper" joint="gripper" ctrlrange="-0.17453 1.74533"/>
+    <!-- LeRobot 은 SO-101 그리퍼의 최대 토크를 50% 로 제한한다 (so_follower: Max_Torque_Limit 500). 전체 토크면 작은 물체가 튕겨 나간다 -->
+    <position class="sts3215" name="gripper" joint="gripper" ctrlrange="-0.17453 1.74533" forcerange="-1.47 1.47"/>
   </actuator>
 </mujoco>

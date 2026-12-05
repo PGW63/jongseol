@@ -7,9 +7,10 @@ from autogen.kinematics import PREFIX, Arm
 from autogen.scene import TABLE_Z, SceneInfo, body_points
 from teleop.randomizer import convex_hull
 
-# 그룹 이름: 접촉 기록과 검증에서 물체를 부르는 이름
+# 그룹 이름: 접촉 기록과 검증에서 물체를 부르는 이름. jaw_fixed/jaw_moving = 손가락 1(+x 쪽)/2
 ROBOT_ARM, JAW_FIXED, JAW_MOVING = "robot_arm", "jaw_fixed", "jaw_moving"
-MOVABLE = ("cup", "pouch", "pill_tray")  # freejoint 가 있는 원래 물체
+MOVABLE = ("cup", "pouch", "pill_tray", "medicine1", "medicine2", "medicine3", "medicine4", "medicine5",
+           "stick")  # freejoint 가 있는 원래 물체
 
 
 class Context:
@@ -20,6 +21,7 @@ class Context:
         self.movable = [n for n in MOVABLE if n in info.present] + list(self.props)
         self._build_groups()
         self._scratch = None
+        self.held = None  # (이름, 손 기준 위치, 손 기준 회전): 충돌 검사에서 손에 붙어 움직이는 물체
 
     # ── 그룹 (접촉 기록용) ───────────────────────────────────────────
 
@@ -33,10 +35,12 @@ class Context:
                    "bell_base": "bell", "bell_top": "bell"}
         for b in range(1, m.nbody):
             n = m.body(b).name
-            if n == PREFIX + "gripper":
+            if n in (PREFIX + "link_1", PREFIX + "finger_1", PREFIX + "bar_1"):
                 g = JAW_FIXED
-            elif n == PREFIX + "moving_jaw_so101_v1":
+            elif n in (PREFIX + "link_2", PREFIX + "finger_2", PREFIX + "bar_2"):
                 g = JAW_MOVING
+            elif n.startswith("purple_"):
+                g = "purple_arm"  # 반대편 로봇
             elif n.startswith(PREFIX) or n == "so101_mount":
                 g = ROBOT_ARM
             elif n in special:
@@ -71,11 +75,11 @@ class Context:
         return out[0], out[1], out[2], pen
 
     def path_clear(self, qa: np.ndarray, qb: np.ndarray, allow: set[str] = frozenset(), n: int = 8,
-                   jaw_allow: set[str] = frozenset()) -> list[str]:
+                   jaw_allow: set[str] = frozenset(), margin: float = 0.001) -> list[str]:
         """관절 공간 직선 경로를 n 점으로 나눠 충돌을 본다 -> 닿는 그룹 이름 (없으면 빈 목록)."""
         hit = set()
         for s in np.linspace(0, 1, n + 1)[1:]:
-            hit.update(self.robot_collides(qa + s * (qb - qa), allow, jaw_allow=jaw_allow))
+            hit.update(self.robot_collides(qa + s * (qb - qa), allow, jaw_allow=jaw_allow, margin=margin))
             if hit:
                 break
         return sorted(hit)
@@ -130,22 +134,40 @@ class Context:
             self._scratch = mujoco.MjData(self.model)
         d2 = self._scratch
         d2.qpos[:] = self.data.qpos
-        d2.qpos[self.arm.qadr] = q
+        self.arm.set_q(d2, q)
         mujoco.mj_kinematics(self.model, d2)
+        held_body = -1
+        if self.held is not None:
+            name, rel_p, rel_R = self.held
+            held_body = self.bodies_of(name)[0]
+            p, R = self.arm.ee(d2)
+            adr = self.model.jnt_qposadr[self.model.body_jntadr[held_body]]
+            d2.qpos[adr:adr + 3] = p + R @ rel_p
+            quat = np.zeros(4)
+            mujoco.mju_mat2Quat(quat, (R @ rel_R).reshape(-1))
+            d2.qpos[adr + 3:adr + 7] = quat
+            mujoco.mj_kinematics(self.model, d2)
+        # 잠깐 margin 을 키우면 (아직 안 닿아도) 이만큼 가까운 것이 접촉으로 잡힌다 -> margin 인자를 음수로 줘 여유를 볼 수 있다.
+        # 모델을 복사하면 텍스처·메쉬까지 150 MB 가 늘어나므로 같은 모델에서 바꿨다 되돌린다
+        saved = self.model.geom_margin.copy()
+        self.model.geom_margin[:] = 0.006
         mujoco.mj_collision(self.model, d2)
+        self.model.geom_margin[:] = saved
         n = d2.ncon
         if n == 0:
             return []
         geoms = d2.contact.geom[:n]
         deep = d2.contact.dist[:n] < -margin
         g1, g2 = self.geom_group[geoms[:, 0]], self.geom_group[geoms[:, 1]]
+        held_g = int(self.body_group[held_body]) if held_body >= 0 else -1
         hit = set()
         for a, b in ((g1, g2), (g2, g1)):
             for r, o in zip(a[deep], b[deep]):
-                if r > 2 or o <= 2:
+                held_r = held_g >= 0 and r == held_g
+                if (r > 2 and not held_r) or o <= 2 or o == held_g:
                     continue
                 name = self.group_names[o]
-                if name in allow or (r > 0 and name in jaw_allow):
+                if name in allow or ((r > 0 or held_r) and name in jaw_allow):
                     continue
                 hit.add(name)
         return sorted(hit)
@@ -161,7 +183,10 @@ class Context:
             if len(same) > 1:
                 return f"the {color_name(p['rgba'])} {noun}"
             return f"the {noun}"
-        return {"cup": "the cup", "pill_tray": "the tray", "pouch": "the medication pouch", "bell": "the bell"}.get(
+        return {"cup": "the cup", "pill_tray": "the tray", "pouch": "the prescription bag", "bell": "the bell",
+                "medicine1": "the yellow cream container", "medicine3": "the medicine pouch", "medicine2": "the liquid sachet",
+                "medicine4": "the white small round effervescent tablet", "medicine5": "the yellow eye drop",
+                "stick": "the stick"}.get(
             name, "the " + name.replace("_", " "))
 
     @staticmethod

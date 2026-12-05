@@ -44,3 +44,8 @@ simulation/results/traj_compare/
 
 # 자동 생성 미리보기 영상 (autogen_mj.py preview)
 simulation/results/autogen_preview/
+
+# vla: 큰 파일은 외장 디스크(vla/common.py ROOT)에 있다. 저장소에는 코드, splits.json, 결과 표/수치만 남긴다
+vla/results/**/*.png
+vla/results/**/*.mp4
+vla/**/*.tmp

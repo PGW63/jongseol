@@ -1,0 +1,656 @@
+{
+ "_comment": [
+  "트롤리 원자 작업 7 개(autogen/tasks.py ATOMIC)용 배치. 형식은 autogen.json 과 같고, polar 는 어깨 기준 절대 위치(팔이 닿는 부채꼴)다.",
+  "실물(Gom-sy)처럼 도마·트레이·컵을 크게 옮긴다 (choices). 약과 stick 은 바닥(polar) 또는 도마 위(on)에 놓는다. 안약은 자주 눕힌다 (p_lying).",
+  "반대편 보라색 로봇, 벨, 약봉투, 회색 트레이는 씬에 그대로 둔다. 하단 서랍은 도마에 걸리므로 늘 닫혀 있다.",
+  "카메라는 캘리브레이션 값 그대로 쓴다 (흔들지 않음).",
+  "camera_keepout: 이 카메라 자리에 반지름(m) 만큼 팔이 들어가지 않는다.",
+  "sigma: 있는 값은 범위 가운데를 평균으로 하는 가우시안(m, 도)으로 뽑고 범위에서 자른다 (겹치면 다시 뽑는다). 트레이와 컵에 쓴다."
+ ],
+ "bounds": {
+  "x": [
+   0.0,
+   0.935
+  ],
+  "y": [
+   0.0,
+   0.485
+  ]
+ },
+ "margin": 0.004,
+ "max_tries": 300,
+ "obstacles": [
+  "so101_base",
+  "purple_base"
+ ],
+ "exclude_bodies": [],
+ "objects": {
+  "drawer": {
+   "bodies": [
+    "case_lower",
+    "case_upper"
+   ],
+   "swept": false,
+   "x": [
+    -0.01,
+    0.05
+   ],
+   "y": [
+    -0.02,
+    0.01
+   ],
+   "rot_deg": [
+    -6,
+    6
+   ]
+  },
+  "pill_rest3": {
+   "bodies": [
+    "pill_rest3"
+   ],
+   "choices": [
+    {
+     "p": 0.75,
+     "x": [
+      -0.06,
+      0.02
+     ],
+     "y": [
+      -0.01,
+      0.05
+     ],
+     "rot_deg": [
+      -25,
+      15
+     ]
+    },
+    {
+     "p": 0.25,
+     "polar": {
+      "r": [
+       0.2,
+       0.3
+      ],
+      "phi_deg": [
+       5,
+       70
+      ]
+     },
+     "rot_deg": [
+      -180,
+      180
+     ]
+    }
+   ]
+  },
+  "pill_tray": {
+   "bodies": [
+    "pill_tray"
+   ],
+   "choices": [
+    {
+     "p": 0.85,
+     "polar": {
+      "r": [
+       0.2,
+       0.31
+      ],
+      "phi_deg": [
+       5,
+       68
+      ]
+     },
+     "rot_deg": [
+      -100,
+      100
+     ]
+    },
+    {
+     "p": 0.15,
+     "x": [
+      -0.06,
+      0.02
+     ],
+     "y": [
+      -0.02,
+      0.012
+     ],
+     "rot_deg": [
+      -8,
+      8
+     ],
+     "sigma": {
+      "x": 0.02,
+      "y": 0.008,
+      "rot_deg": 3
+     }
+    }
+   ]
+  },
+  "cup": {
+   "bodies": [
+    "cup"
+   ],
+   "choices": [
+    {
+     "p": 0.75,
+     "polar": {
+      "r": [
+       0.2,
+       0.36
+      ],
+      "phi_deg": [
+       -10,
+       85
+      ]
+     },
+     "rot_deg": [
+      -180,
+      180
+     ]
+    },
+    {
+     "p": 0.25,
+     "x": [
+      -0.06,
+      0.05
+     ],
+     "y": [
+      -0.025,
+      0.025
+     ],
+     "rot_deg": [
+      -60,
+      60
+     ],
+     "sigma": {
+      "x": 0.025,
+      "y": 0.01,
+      "rot_deg": 25
+     }
+    }
+   ]
+  },
+  "bell": {
+   "bodies": [
+    "bell_base"
+   ],
+   "x": [
+    -0.01,
+    0.02
+   ],
+   "y": [
+    -0.02,
+    0.01
+   ],
+   "rot_deg": [
+    -20,
+    20
+   ]
+  },
+  "pouch": {
+   "bodies": [
+    "pouch"
+   ],
+   "x": [
+    -0.04,
+    0.02
+   ],
+   "y": [
+    -0.0,
+    0.02
+   ],
+   "rot_deg": [
+    -5,
+    5
+   ]
+  },
+  "pill_rest2": {
+   "bodies": [
+    "pill_rest2"
+   ],
+   "x": [
+    -0.02,
+    0.005
+   ],
+   "y": [
+    -0.01,
+    0.015
+   ],
+   "rot_deg": [
+    -180,
+    180
+   ]
+  },
+  "stick": {
+   "bodies": [
+    "stick"
+   ],
+   "polar": {
+    "r": [
+     0.19,
+     0.27
+    ],
+    "phi_deg": [
+     -10,
+     75
+    ]
+   },
+   "radial": true,
+   "rot_deg": [
+    -25,
+    25
+   ],
+   "margin": 0.012,
+   "on": {
+    "body": "pill_rest3",
+    "p": 0.45,
+    "rect": [
+     [
+      0.165,
+      0.338
+     ],
+     [
+      0.017,
+      0.113
+     ]
+    ],
+    "z": 0.0072
+   }
+  },
+  "medicine1": {
+   "bodies": [
+    "medicine1"
+   ],
+   "polar": {
+    "r": [
+     0.14,
+     0.3
+    ],
+    "phi_deg": [
+     -40,
+     70
+    ]
+   },
+   "rot_deg": [
+    -180,
+    180
+   ],
+   "margin": 0.022,
+   "on": {
+    "body": "pill_rest3",
+    "p": 0.5,
+    "rect": [
+     [
+      0.165,
+      0.338
+     ],
+     [
+      0.017,
+      0.113
+     ]
+    ],
+    "z": 0.0072
+   }
+  },
+  "medicine5": {
+   "bodies": [
+    "medicine5"
+   ],
+   "polar": {
+    "r": [
+     0.14,
+     0.3
+    ],
+    "phi_deg": [
+     -40,
+     70
+    ]
+   },
+   "rot_deg": [
+    -180,
+    180
+   ],
+   "margin": 0.022,
+   "on": {
+    "body": "pill_rest3",
+    "p": 0.6,
+    "rect": [
+     [
+      0.165,
+      0.338
+     ],
+     [
+      0.017,
+      0.113
+     ]
+    ],
+    "z": 0.0072
+   },
+   "p_lying": 0.6,
+   "lying": {
+    "radius": 0.0137,
+    "half_z": 0.0325
+   }
+  },
+  "medicine3": {
+   "bodies": [
+    "medicine3"
+   ],
+   "polar": {
+    "r": [
+     0.14,
+     0.3
+    ],
+    "phi_deg": [
+     -40,
+     70
+    ]
+   },
+   "rot_deg": [
+    -180,
+    180
+   ],
+   "margin": 0.022,
+   "on": {
+    "body": "pill_rest3",
+    "p": 0.4,
+    "rect": [
+     [
+      0.165,
+      0.338
+     ],
+     [
+      0.017,
+      0.113
+     ]
+    ],
+    "z": 0.0072
+   }
+  },
+  "medicine4": {
+   "bodies": [
+    "medicine4"
+   ],
+   "polar": {
+    "r": [
+     0.14,
+     0.24
+    ],
+    "phi_deg": [
+     -40,
+     70
+    ]
+   },
+   "rot_deg": [
+    -180,
+    180
+   ],
+   "margin": 0.022,
+   "on": {
+    "body": "pill_rest3",
+    "p": 0.6,
+    "rect": [
+     [
+      0.165,
+      0.338
+     ],
+     [
+      0.017,
+      0.113
+     ]
+    ],
+    "z": 0.0072
+   }
+  },
+  "medicine2": {
+   "bodies": [
+    "medicine2"
+   ],
+   "polar": {
+    "r": [
+     0.14,
+     0.3
+    ],
+    "phi_deg": [
+     -40,
+     70
+    ]
+   },
+   "rot_deg": [
+    -180,
+    180
+   ],
+   "margin": 0.022,
+   "on": {
+    "body": "pill_rest3",
+    "p": 0.4,
+    "rect": [
+     [
+      0.165,
+      0.338
+     ],
+     [
+      0.017,
+      0.113
+     ]
+    ],
+    "z": 0.0072
+   }
+  }
+ },
+ "props": {
+  "count": [
+   0,
+   0
+  ],
+  "reach": {
+   "p": 0.85,
+   "r": [
+    0.13,
+    0.36
+   ]
+  },
+  "kinds": {
+   "pill_bottle": {
+    "weight": 3,
+    "shape": "cylinder",
+    "radius": [
+     0.015,
+     0.023
+    ],
+    "half_height": [
+     0.025,
+     0.045
+    ],
+    "density": [
+     250,
+     700
+    ]
+   },
+   "eye_drop": {
+    "weight": 2,
+    "shape": "cylinder",
+    "radius": [
+     0.01,
+     0.014
+    ],
+    "half_height": [
+     0.022,
+     0.034
+    ],
+    "density": [
+     300,
+     700
+    ]
+   },
+   "ointment": {
+    "weight": 2,
+    "shape": "box",
+    "half": [
+     [
+      0.035,
+      0.055
+     ],
+     [
+      0.012,
+      0.02
+     ],
+     [
+      0.01,
+      0.016
+     ]
+    ],
+    "density": [
+     250,
+     600
+    ]
+   },
+   "block": {
+    "weight": 1,
+    "shape": "box",
+    "half": [
+     [
+      0.012,
+      0.022
+     ],
+     [
+      0.012,
+      0.022
+     ],
+     [
+      0.012,
+      0.025
+     ]
+    ],
+    "density": [
+     200,
+     600
+    ]
+   }
+  }
+ },
+ "drawers": {
+  "p_open": 0.35,
+  "open": [
+   0.05,
+   0.12
+  ],
+  "joints": [
+   "drawer_upper_slide"
+  ]
+ },
+ "appearance": {
+  "floor": {
+   "geom": "floor",
+   "materials": [
+    "mat_floor",
+    "mat_floor_plain",
+    "mat_floor_wood",
+    "mat_floor_wood_dark",
+    "mat_floor_marble1",
+    "mat_floor_marble2",
+    "mat_floor_marble3"
+   ],
+   "brightness": [
+    0.3,
+    1.1
+   ],
+   "tint": 0.15,
+   "texrepeat": [
+    4,
+    24
+   ]
+  },
+  "trolley_brightness": [
+   0.7,
+   2.0
+  ],
+  "object_tint": 0.05,
+  "object_brightness": [
+   0.85,
+   1.1
+  ],
+  "lights": {
+   "brightness": [
+    0.5,
+    1.5
+   ],
+   "color_temp": 0.12,
+   "extra": [
+    0,
+    3
+   ],
+   "extra_diffuse": [
+    0.1,
+    0.45
+   ],
+   "pos_jitter": 0.6,
+   "shadow_prob": 0.8
+  },
+  "headlight": [
+   0.15,
+   0.55
+  ],
+  "camera": {},
+  "cup_colors": [
+   {
+    "p": 5,
+    "rgb": [
+     0.9,
+     0.89,
+     0.87
+    ]
+   },
+   {
+    "p": 2,
+    "rgb": [
+     0.66,
+     0.74,
+     0.9
+    ]
+   },
+   {
+    "p": 1.5,
+    "rgb": [
+     0.1,
+     0.1,
+     0.11
+    ]
+   },
+   {
+    "p": 1.5,
+    "rgb": [
+     0.8,
+     0.74,
+     0.66
+    ]
+   }
+  ]
+ },
+ "physics": {
+  "friction": [
+   0.6,
+   1.4
+  ],
+  "mass": [
+   0.6,
+   1.6
+  ],
+  "actuator_kp": [
+   0.85,
+   1.15
+  ],
+  "joint_damping": [
+   0.7,
+   1.4
+  ],
+  "drawer_damping": [
+   0.5,
+   2.0
+  ]
+ },
+ "camera_keepout": {
+  "left": 0.03
+ }
+}

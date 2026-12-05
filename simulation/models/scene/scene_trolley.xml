@@ -85,12 +85,13 @@
               specular="0.3" shininess="0.3" reflectance="0.06"/>
     <!-- 회색 플라스틱 / 컵 손잡이 실리콘 -->
     <material name="mat_rest2" rgba="0.25 0.27 0.29 1" specular="0.35" shininess="0.25"/>
-    <material name="mat_cup" rgba="0.63 0.65 0.68 1" specular="0.4" shininess="0.3"/>
-    <material name="mat_cup_handle" rgba="0.29 0.30 0.33 1" specular="0.12" shininess="0.05"/>
+    <!-- 파란 컵 (사진 blueCup 의 색, 몸통은 실측 컵) -->
+    <material name="mat_cup" rgba="0.66 0.74 0.90 1" specular="0.4" shininess="0.4"/>
     <material name="mat_pouch" texture="tex_pouch" rgba="0.8 0.8 0.8 1" specular="0.1" shininess="0.05"/>
 
     <!-- 메나제리 SO-101 에서 색만 바꾼 복사본 -->
     <model name="so101" file="../so101/so101.xml"/>
+    <model name="so101_purple" file="../so101/so101_purple.xml"/>
 
     <mesh name="trolley"        file="trolley.obj"            scale="0.01 0.01 0.01"/>
     <mesh name="case"           file="drawer_case.obj"        scale="0.01 0.01 0.01"/>
@@ -101,24 +102,22 @@
     <mesh name="bell_base"      file="bell_base.obj"          scale="0.01 0.01 0.01"/>
     <mesh name="bell_top"       file="bell_top.obj"           scale="0.01 0.01 0.01"/>
     <mesh name="cup_body"       file="cup_body.obj"           scale="0.01 0.01 0.01"/>
-    <mesh name="cup_handle"     file="cup_handle.obj"         scale="0.01 0.01 0.01"/>
+    <mesh name="cup_handle"     file="blue_cup_handle.obj"    scale="0.01 0.01 0.01" inertia="convex"/>
     <mesh name="pill_tray"      file="pill_tray.obj"          scale="0.01 0.01 0.01"/>
     <mesh name="pill_rest2"     file="pill_rest2.obj"         scale="0.01 0.01 0.01"/>
     <mesh name="pill_rest3"     file="pill_rest3.obj"         scale="0.01 0.01 0.01"/>
     <mesh name="pouch"          file="pouch.obj"              scale="0.01 0.01 0.01"/>
     <!-- TripoSG 로 만든 물체 (텍스처 없음). 색은 사진(assets/sf3d_inputs)을 보고 맞춘 것 -->
-    <material name="mat_blue_cup"  rgba="0.66 0.74 0.90 1" specular="0.4" shininess="0.4"/>
     <material name="mat_medicine1" rgba="0.93 0.86 0.45 1" specular="0.3" shininess="0.3"/>
     <material name="mat_medicine2" rgba="0.90 0.90 0.88 1" specular="0.3" shininess="0.2"/>
     <material name="mat_medicine3" rgba="0.80 0.84 0.88 0.30" specular="0.5" shininess="0.5"/>
     <material name="mat_medicine4" rgba="0.94 0.94 0.92 1" specular="0.3" shininess="0.3"/>
-    <material name="mat_medicine5" rgba="0.90 0.88 0.60 1" specular="0.4" shininess="0.4"/>
+    <material name="mat_medicine5" rgba="0.93 0.93 0.92 1" specular="0.4" shininess="0.4"/>
     <material name="mat_stick"     rgba="0.86 0.80 0.70 1" specular="0.2" shininess="0.1"/>
-    <mesh name="blue_cup" file="blue_cup.obj" scale="0.01 0.01 0.01"/>
     <mesh name="medicine1" file="medicine1.obj" scale="0.01 0.01 0.01"/>
     <mesh name="medicine2" file="medicine2.obj" scale="0.01 0.01 0.01"/>
     <mesh name="medicine3" file="medicine3_2.obj" scale="0.01 0.01 0.01" inertia="convex"/>
-    <mesh name="medicine4" file="medicine4.obj" scale="0.01 0.01 0.01"/>
+    <mesh name="medicine4" file="medicine4.obj" scale="0.01 0.01 0.007"/>
     <mesh name="medicine5" file="medicine5.obj" scale="0.01 0.01 0.01"/>
     <mesh name="stick" file="stick.obj" scale="0.01 0.01 0.01"/>
   </asset>
@@ -198,8 +197,8 @@
       </body>
 
       <!-- ============ 벨: 받침대 고정 + 상부 prismatic(Z) ============ -->
-      <!-- 중심 (0.07, 0.4135): 좌측 끝(y=0.485)에서 3cm 띄움 -->
-      <body name="bell_base" pos="0.07 0.4135 0.73">
+      <!-- 중심 (0.86, 0.435): 로봇에서 먼 쪽으로 치움 (실측 자리는 (0.07, 0.4135)) -->
+      <body name="bell_base" pos="0.86 0.435 0.73">
         <geom class="obj" mesh="bell_base" material="mat_bell_base"/>
 
         <body name="bell_top" pos="0 0 0">
@@ -215,15 +214,15 @@
         <geom class="obj" mesh="pill_rest3" material="mat_wood_dark"/>
       </body>
 
-      <!-- 중심 (0.26, 0.22) -->
-      <body name="pill_rest2" pos="0.26 0.22 0.73">
+      <!-- 중심 (0.885, 0.20): 로봇에서 먼 쪽으로 치움 (실측 자리는 (0.26, 0.22)) -->
+      <body name="pill_rest2" pos="0.885 0.20 0.73">
         <geom class="obj" mesh="pill_rest2" material="mat_rest2"/>
       </body>
     </body>
 
     <!-- ============ 움직이는 물체 (freejoint) ============ -->
-    <!-- 컵 중심: x=0.36, 좌측 끝에서 0.10. z 로 -130도 (손잡이가 로봇 쪽 대각선) -->
-    <body name="cup" pos="0.36 0.385 0.7305" quat="0.4226183 0 0 -0.9063078">
+    <!-- 컵 중심 (0.26, 0.29): 로봇 가까이, 트레이와 세로로 한 줄. left 카메라(0.163, 0.338) 바로 밑은 피한다 (실측 자리는 x=0.36, 좌측 끝에서 0.10). z 로 -130도 (손잡이가 로봇 쪽 대각선) -->
+    <body name="cup" pos="0.35 0.30 0.7305" quat="0.7071068 0 0 -0.7071068">
       <freejoint name="cup_free"/>
       <!-- 메쉬를 그대로 충돌에 쓰면 볼록 껍질이 되어 속이 찬 원기둥이 된다. 안에 물건을 넣을 수 있게
            보이는 메쉬와 따로 바닥(두께 0.5cm) + 벽 조각 16개를 둔다. 벽은 바깥 반지름 3.7cm 는 그대로,
@@ -246,21 +245,23 @@
       <geom class="col" name="cup_wall_13" type="box" pos="0.01339 -0.03234 0.0475" euler="0 0 5.10509" size="0.002 0.0076 0.0425" density="600"/>
       <geom class="col" name="cup_wall_14" type="box" pos="0.02475 -0.02475 0.0475" euler="0 0 5.49779" size="0.002 0.0076 0.0425" density="600"/>
       <geom class="col" name="cup_wall_15" type="box" pos="0.03234 -0.01339 0.0475" euler="0 0 5.89049" size="0.002 0.0076 0.0425" density="600"/>
-      <geom class="obj" mesh="cup_handle" material="mat_cup_handle" density="300"/>
+      <geom class="obj" mesh="cup_handle" material="mat_cup" density="300"/>
     </body>
 
-    <!-- 약봉투: 가까운 꼭짓점 (0.41, 0.26), z 로 -90도 (긴 변이 Y 방향) → x[0.41,0.56] y[0.26,0.47] -->
-    <body name="pouch" pos="0.41 0.26 0.7320" quat="0.7071068 0 0 -0.7071068">
+    <!-- 약봉투: 로봇에서 먼 쪽으로 치움, 긴 변이 X 방향 → x[0.69,0.90] y[0.005,0.155]
+         (실측 자리는 pos (0.41, 0.26), z 로 -90도 → x[0.41,0.56] y[0.26,0.47]) -->
+    <body name="pouch" pos="0.90 0.005 0.7320">
       <freejoint name="pouch_free"/>
       <geom class="vis" mesh="pouch" material="mat_pouch"/>
       <geom class="col" name="pouch_col" type="box" pos="-0.105 0.075 0.0005" size="0.105 0.075 0.0015" density="300"/>
     </body>
 
-    <!-- 약두는곳: 좌측 끝에 접함, 가까운 변 x=0.15. z 로 90도 돌려 짧은 변(12cm)이 X 방향 → x[0.15,0.27] y[0.31,0.485]
+    <!-- 약두는곳: 서랍 옆, 컵보다 먼 쪽. 짧은 변(12cm)이 X 방향 → x[0.31,0.43] y[0.295,0.47]
+         (실측 자리는 pos (0.27, 0.485), z 로 90도 → x[0.15,0.27] y[0.31,0.485])
          메쉬를 그대로 충돌에 쓰면 볼록 껍질이 되어 속이 찬 블록이 된다. 그러면 벽을 집을 수 없으므로
          보이는 메쉬와 따로 바닥(두께 1.5cm) + 벽 4개(두께 0.7cm, 높이 3.8cm)를 상자로 둔다.
          로컬 좌표: x[-0.175,0] y[0,0.12] z[0,0.038]. 밀도 150 → 약 60 g -->
-    <body name="pill_tray" pos="0.27 0.485 0.7305" quat="0.7071068 0 0 0.7071068">
+    <body name="pill_tray" pos="0.495 0.36 0.7305" quat="1 0 0 0">
       <freejoint name="pill_tray_free"/>
       <geom class="vis" mesh="pill_tray" material="mat_wood_light"/>
       <geom class="col" name="tray_floor"  type="box" pos="-0.0875 0.06 0.0075"    size="0.0875 0.06 0.0075"   density="150"/>
@@ -270,55 +271,43 @@
       <geom class="col" name="tray_wall_y1" type="box" pos="-0.0875 0.1166 0.0265" size="0.0805 0.0034 0.0115" density="150"/>
     </body>
 
-    <!-- ============ TripoSG 로 만든 물체 (blueCup, medicine1~5, stick) ============
+    <!-- ============ TripoSG 로 만든 물체 (medicine1~5, stick) ============
          높이는 (medicine4 빼고) 실측이 아니라 추정값이다. 실측 후 glb_to_mj.py 로 다시 변환할 것.
-         충돌: 컵은 바닥 + 벽 조각, medicine4 는 원기둥(반지름 0.7 cm, 높이 1 cm),
+         충돌: 컵은 바닥 + 벽 조각, medicine4 는 원기둥(반지름 0.7 cm, 높이 0.7 cm),
          나머지는 메쉬의 볼록 껍질. medicine3 은 medicine3-2.glb 로 만든 것 -->
-    <body name="blue_cup" pos="0.68 0.4 0.7305" quat="1 0 0 0">
-      <freejoint name="blue_cup_free"/>
-      <geom class="vis" mesh="blue_cup" material="mat_blue_cup"/>
-      <geom class="col" name="blue_cup_bottom" type="cylinder" pos="0.00000 0.01002 0.003" size="0.03523 0.003" density="600"/>
-      <geom class="col" name="blue_cup_wall_00" type="box" pos="0.03871 0.01002 0.05050" quat="0.997442 -0.000000 0.071484 0.000000" size="0.002 0.00919 0.04496" density="600"/>
-      <geom class="col" name="blue_cup_wall_01" type="box" pos="0.03576 0.02483 0.05050" quat="0.978276 -0.013946 0.070110 0.194591" size="0.002 0.00919 0.04496" density="600"/>
-      <geom class="col" name="blue_cup_wall_02" type="box" pos="0.02737 0.03739 0.05050" quat="0.921516 -0.027356 0.066042 0.381704" size="0.002 0.00919 0.04496" density="600"/>
-      <geom class="col" name="blue_cup_wall_03" type="box" pos="0.01481 0.04578 0.05050" quat="0.829343 -0.039714 0.059437 0.554149" size="0.002 0.00919 0.04496" density="600"/>
-      <geom class="col" name="blue_cup_wall_04" type="box" pos="0.00000 0.04872 0.05050" quat="0.705298 -0.050547 0.050547 0.705298" size="0.002 0.00919 0.04496" density="600"/>
-      <geom class="col" name="blue_cup_wall_05" type="box" pos="-0.01481 0.04578 0.05050" quat="0.554149 -0.059437 0.039714 0.829343" size="0.002 0.00919 0.04496" density="600"/>
-      <geom class="col" name="blue_cup_wall_06" type="box" pos="-0.02737 0.03739 0.05050" quat="0.381704 -0.066042 0.027356 0.921516" size="0.002 0.00919 0.04496" density="600"/>
-      <geom class="col" name="blue_cup_wall_07" type="box" pos="-0.03576 0.02483 0.05050" quat="0.194591 -0.070110 0.013946 0.978276" size="0.002 0.00919 0.04496" density="600"/>
-      <geom class="col" name="blue_cup_wall_08" type="box" pos="-0.03871 0.01002 0.05050" quat="0.000000 -0.071484 0.000000 0.997442" size="0.002 0.00919 0.04496" density="600"/>
-      <geom class="col" name="blue_cup_wall_09" type="box" pos="-0.03576 -0.00479 0.05050" quat="-0.194591 -0.070110 -0.013946 0.978276" size="0.002 0.00919 0.04496" density="600"/>
-      <geom class="col" name="blue_cup_wall_10" type="box" pos="-0.02737 -0.01735 0.05050" quat="-0.381704 -0.066042 -0.027356 0.921516" size="0.002 0.00919 0.04496" density="600"/>
-      <geom class="col" name="blue_cup_wall_11" type="box" pos="-0.01481 -0.02574 0.05050" quat="-0.554149 -0.059437 -0.039714 0.829343" size="0.002 0.00919 0.04496" density="600"/>
-      <geom class="col" name="blue_cup_wall_12" type="box" pos="-0.00000 -0.02869 0.05050" quat="-0.705298 -0.050547 -0.050547 0.705298" size="0.002 0.00919 0.04496" density="600"/>
-      <geom class="col" name="blue_cup_wall_13" type="box" pos="0.01481 -0.02574 0.05050" quat="-0.829343 -0.039714 -0.059437 0.554149" size="0.002 0.00919 0.04496" density="600"/>
-      <geom class="col" name="blue_cup_wall_14" type="box" pos="0.02737 -0.01735 0.05050" quat="-0.921516 -0.027356 -0.066042 0.381704" size="0.002 0.00919 0.04496" density="600"/>
-      <geom class="col" name="blue_cup_wall_15" type="box" pos="0.03576 -0.00479 0.05050" quat="-0.978276 -0.013946 -0.070110 0.194591" size="0.002 0.00919 0.04496" density="600"/>
-    </body>
-    <body name="medicine1" pos="0.66 0.28 0.7305" quat="1 0 0 0">
+    <body name="medicine1" pos="0.305 0.215 0.7305" quat="1 0 0 0">
       <freejoint name="medicine1_free"/>
       <geom class="obj" name="medicine1_geom" mesh="medicine1" material="mat_medicine1"/>
     </body>
-    <body name="medicine2" pos="0.8 0.4 0.7305" quat="1 0 0 0">
+    <body name="medicine2" pos="0.235 0.22 0.7305" quat="1 0 0 0">
       <freejoint name="medicine2_free"/>
       <geom class="obj" name="medicine2_geom" mesh="medicine2" material="mat_medicine2"/>
     </body>
-    <body name="medicine3" pos="0.8 0.26 0.7305" quat="1 0 0 0">
+    <body name="medicine3" pos="0.255 0.15 0.7305" quat="1 0 0 0">
       <freejoint name="medicine3_free"/>
       <geom class="obj" name="medicine3_geom" mesh="medicine3" material="mat_medicine3"/>
     </body>
-    <body name="medicine4" pos="0.66 0.17 0.7305" quat="1 0 0 0">
+    <body name="medicine4" pos="0.20 0.16 0.7305" quat="1 0 0 0">
       <freejoint name="medicine4_free"/>
       <geom class="vis" mesh="medicine4" material="mat_medicine4"/>
-      <geom class="col" name="medicine4_col" type="cylinder" pos="0 0 0.005" size="0.007 0.005" density="400"/>
+      <geom class="col" name="medicine4_col" type="cylinder" pos="0 0 0.0035" size="0.007 0.0035" density="1800"
+            priority="2" condim="6" friction="1.2 0.02 0.001" solref="0.004 1" solimp="0.99 0.9995 0.001"/>
     </body>
-    <body name="medicine5" pos="0.77 0.15 0.7305" quat="1 0 0 0">
+    <body name="medicine5" pos="0.315 0.145 0.7305" quat="1 0 0 0">
       <freejoint name="medicine5_free"/>
-      <geom class="obj" name="medicine5_geom" mesh="medicine5" material="mat_medicine5"/>
+      <geom class="obj" name="medicine5_geom" mesh="medicine5" material="mat_medicine5" condim="6" friction="1.0 0.02 0.003"/>
+      <geom class="vis" name="medicine5_label" type="cylinder" pos="0 0 0.0175" size="0.0140 0.0105" rgba="0.93 0.85 0.10 1"/>
     </body>
-    <body name="stick" pos="0.74 0.05 0.7305" quat="0.7071068 0 0 0.7071068">
+    <body name="stick" pos="0.13 0.32 0.7305" quat="0.9238795 0 0 -0.3826834">
       <freejoint name="stick_free"/>
       <geom class="obj" name="stick_geom" mesh="stick" material="mat_stick"/>
+    </body>
+
+    <!-- ============ 보라색 SO-101 ============
+         원래 로봇을 트롤리 중심에 대해 180도 돌린 자리: 등이 x=0.935 변에 닿고 -X 를 본다.
+         이름은 purple_ 로 시작한다. qpos 순서가 안 바뀌게 맨 뒤에 둔다 -->
+    <body name="purple_mount" pos="0.904 0.3225 0.7324" quat="0 0 0 1">
+      <attach model="so101_purple" body="base" prefix="purple_"/>
     </body>
   </worldbody>
 
@@ -331,8 +320,8 @@
 
   <!-- qpos 순서가 바뀌면 keyframe 도 같이 고칠 것 -->
   <keyframe>
-    <!-- qpos: [SO-101(6), 평행 그리퍼 조 2개(clamp_1, clamp_2), 서랍하, 서랍상, 벨, 컵(7), 약봉투(7), 약두는곳(7), blue_cup(7), medicine1(7), medicine2(7), medicine3(7), medicine4(7), medicine5(7), stick(7)] -->
-    <key name="closed" qpos="0 0 0 0 0 0 0 0   0 0 0   0.36 0.385 0.7305 0.4226183 0 0 -0.9063078   0.41 0.26 0.732 0.7071068 0 0 -0.7071068   0.27 0.485 0.7305 0.7071068 0 0 0.7071068   0.68 0.4 0.7305 1 0 0 0   0.66 0.28 0.7305 1 0 0 0   0.8 0.4 0.7305 1 0 0 0   0.8 0.26 0.7305 1 0 0 0   0.66 0.17 0.7305 1 0 0 0   0.77 0.15 0.7305 1 0 0 0   0.74 0.05 0.7305 0.7071068 0 0 0.7071068"/>
-    <key name="open"   qpos="0 0 0 0 0 0 0 0   0.15 0.15 0   0.36 0.385 0.7305 0.4226183 0 0 -0.9063078   0.41 0.26 0.732 0.7071068 0 0 -0.7071068   0.27 0.485 0.7305 0.7071068 0 0 0.7071068   0.68 0.4 0.7305 1 0 0 0   0.66 0.28 0.7305 1 0 0 0   0.8 0.4 0.7305 1 0 0 0   0.8 0.26 0.7305 1 0 0 0   0.66 0.17 0.7305 1 0 0 0   0.77 0.15 0.7305 1 0 0 0   0.74 0.05 0.7305 0.7071068 0 0 0.7071068"/>
+    <!-- qpos: [SO-101(6), 링크 그리퍼 6개(link, finger, bar 좌우), 서랍하, 서랍상, 벨, 컵(7), 약봉투(7), 약두는곳(7), medicine1(7), medicine2(7), medicine3(7), medicine4(7), medicine5(7), stick(7), 보라색 SO-101(6)] -->
+    <key name="closed" qpos="0 0 0 0 0 0 0 0 0 0 0 0   0 0 0   0.35 0.30 0.7305 0.7071068 0 0 -0.7071068   0.9 0.005 0.732 1 0 0 0   0.495 0.36 0.7305 1 0 0 0   0.305 0.215 0.7305 1 0 0 0   0.235 0.22 0.7305 1 0 0 0   0.255 0.15 0.7305 1 0 0 0   0.20 0.16 0.7305 1 0 0 0   0.315 0.145 0.7305 1 0 0 0   0.13 0.32 0.7305 0.9238795 0 0 -0.3826834   0 0 0 0 0 0"/>
+    <key name="open"   qpos="0 0 0 0 0 0 0 0 0 0 0 0   0.15 0.15 0   0.35 0.30 0.7305 0.7071068 0 0 -0.7071068   0.9 0.005 0.732 1 0 0 0   0.495 0.36 0.7305 1 0 0 0   0.305 0.215 0.7305 1 0 0 0   0.235 0.22 0.7305 1 0 0 0   0.255 0.15 0.7305 1 0 0 0   0.20 0.16 0.7305 1 0 0 0   0.315 0.145 0.7305 1 0 0 0   0.13 0.32 0.7305 0.9238795 0 0 -0.3826834   0 0 0 0 0 0"/>
   </keyframe>
 </mujoco>

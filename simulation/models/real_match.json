@@ -1,0 +1,43 @@
+{
+ "_comment": [
+  "Gom-sy 실물 데이터 6 개(녹화 영상)에 시뮬레이션을 맞춘 보정값. 캘리브레이션 원본(scene_trolley.xml, camera-cali)은 그대로 두고 덧붙인다.",
+  "joint_offset_deg: 시뮬레이션 각도 = 실물 각도 + 값 (pan, lift, elbow, flex, roll, gripper).",
+  "cameras: 카메라 자기 좌표계에서 rotvec_deg 만큼 더 돌리고 월드에서 pos(m) 만큼 옮긴다. 지우면 원래 캘리 값.",
+  "구한 방법: results/joint_compare/overlay/fit_joint_offset.py (그리퍼 위치를 top, left 영상에 맞춤).",
+  "wrist 카메라는 여기 없다: so101.xml 에 마운트 CAD 자세로 들어 있다."
+ ],
+ "joint_offset_deg": [
+  14.0,
+  -1.2,
+  -4.7,
+  3.1,
+  -1.0,
+  0.0
+ ],
+ "cameras": {
+  "corner": {
+   "rotvec_deg": [
+    1.128,
+    -0.715,
+    -0.821
+   ],
+   "pos": [
+    0.0038,
+    -0.0125,
+    -0.0097
+   ]
+  },
+  "left": {
+   "rotvec_deg": [
+    1.1,
+    0.229,
+    0.478
+   ],
+   "pos": [
+    0.0028,
+    -0.0085,
+    0.0066
+   ]
+  }
+ }
+}

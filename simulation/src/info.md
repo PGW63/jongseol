@@ -43,7 +43,8 @@
 ## `autogen_mj.py` + `autogen/` (자동 데이터 생성)
 - 리더암 없이 스크립트 전문가로 **원자 작업(atomic task)** 단위 에피소드를 만들고, 저장될 때마다 CI 처럼 검증한다
 - `autogen/scene.py`: 에피소드마다 MjSpec 으로 씬을 새로 컴파일 (물체 넓게 재배치/일부 제거, 소품 1~5개 추가, 서랍 열림, 바닥/색/조명/카메라/물리 랜덤화). 범위는 `models/autogen.json`
-- `autogen/start_pose.py`: 시작 자세 = random / near_object(다른 물체 근처, 앞 작업이 끝난 자리처럼) / home / rest
+- `autogen/start_pose.py`: 시작 자세 = workspace(작업 공간에서 고르게) / random / near_object(다른 물체 근처, 앞 작업이 끝난 자리처럼) / home / rest
+- `--tasks atomic --per-task 50`: 트롤리 원자 작업 8 개(서랍 열기/닫기, 파우치·크림·안약·stick → 트레이, 발포정 → 컵). 배치는 `models/atomic_tasks.json`. `--split` 이면 작업마다 폴더를 나눠 저장
 - `autogen/tasks.py`: pick, pick_place, place_in(컵·트레이), open_drawer, close_drawer, press_bell. 잡기 후보(피치 0~70도) 탐색 + 경로 충돌 미리 확인
 - `autogen/expert.py`, `autogen/noise.py`: min-jerk 구간 실행 + 관절 노이즈 (빠른 손떨림 + 느린 자세 흐름, OU 과정, 정밀 구간에서 줄임)
 - `autogen/episode.py`: 에피소드 하나 = 작은 LeRobot 데이터셋 + `sim/trace.npz`(매 틱 관절·물체·접촉) + `sim/meta.json`

@@ -117,7 +117,8 @@ def _fmt(r: dict) -> str:
 
 class Orchestrator:
     def __init__(self, work: Path, episode_cfg: dict, tasks: dict[str, float], target: int, workers: int,
-                 validators: int, mode: str, thresholds: dict, seed: int, max_attempts: int | None = None):
+                 validators: int, mode: str, thresholds: dict, seed: int, max_attempts: int | None = None,
+                 per_task: int | None = None):
         self.work = Path(work)
         self.cfg = episode_cfg
         self.tasks = tasks
@@ -127,6 +128,7 @@ class Orchestrator:
         self.mode = mode
         self.th = thresholds
         self.seed = seed
+        self.per_task = per_task  # 정하면 작업마다 이 개수씩 (target 은 합계)
         self.max_attempts = max_attempts or target * 6
         (self.work / EPISODES).mkdir(parents=True, exist_ok=True)
         self.log = self.work / "ci_log.jsonl"
@@ -171,8 +173,33 @@ class Orchestrator:
             pending = Counter(in_flight.values())
             return min(self.tasks, key=lambda t: (passed[t] + pending[t] * 0.7) / self.tasks[t])
 
+        def done() -> bool:
+            if self.per_task:
+                return all(passed[t] >= self.per_task for t in self.tasks)
+            return n_pass >= self.target
+
+        def feed_per_task() -> None:
+            """모자란 작업에만 준다 (진행 중인 것의 60% 는 통과한다고 보고)."""
+            nonlocal index, issued
+            while len(in_flight) < self.workers * 2 and issued < self.max_attempts:
+                pending = Counter(in_flight.values())
+                need = {t: self.per_task - passed[t] - pending[t] * 0.6 for t in self.tasks
+                        if passed[t] < self.per_task}
+                need = {t: v for t, v in need.items() if v > 0}
+                if not need:
+                    break
+                task = max(need, key=need.get)
+                ep_id = f"ep{index:06d}"
+                jobs.put((ep_id, self.seed * 1_000_003 + index, task))
+                in_flight[ep_id] = task
+                index += 1
+                issued += 1
+
         def feed() -> None:
             nonlocal index, issued
+            if self.per_task:
+                feed_per_task()
+                return
             while (len(in_flight) < self.workers * 2 and n_pass + len(in_flight) * 0.6 < self.target
                    and issued < self.max_attempts):
                 task = assign_task()
@@ -224,7 +251,7 @@ class Orchestrator:
                     if consecutive_err >= 8:
                         print(f"[CI] 연속 {consecutive_err} 번 오류로 멈춥니다. 마지막 오류:\n{r.get('trace', r.get('error'))}")
                         break
-                    if n_pass < self.target:
+                    if not done():
                         feed()
         except KeyboardInterrupt:
             print("\n[CI] 중단: 진행 중인 에피소드를 버립니다")
@@ -275,12 +302,21 @@ class Orchestrator:
 # ── 병합 ───────────────────────────────────────────────────────────
 
 
-def merge(work: Path, out_root: Path, repo_id: str, limit: int | None = None, tasks: list[str] | None = None) -> int:
+def merge(work: Path, out_root: Path, repo_id: str, limit: int | None = None, tasks: list[str] | None = None,
+          per_task: int | None = None) -> int:
     """검증을 통과한 에피소드만 모아 하나의 LeRobot 데이터셋을 새로 만든다 (기존 out_root 는 지운다)."""
     from lerobot.datasets.aggregate import aggregate_datasets
 
     reports = load_reports(work)
     keep = [e for e, r in sorted(reports.items()) if r["passed"] and (not tasks or r["task"] in tasks)]
+    if per_task:
+        seen: Counter = Counter()
+        picked = []
+        for e in keep:
+            seen[reports[e]["task"]] += 1
+            if seen[reports[e]["task"]] <= per_task:
+                picked.append(e)
+        keep = picked
     if limit:
         keep = keep[:limit]
     if not keep:
@@ -297,3 +333,9 @@ def merge(work: Path, out_root: Path, repo_id: str, limit: int | None = None, ta
     (out_root / "meta" / "autogen_sources.json").write_text(json.dumps(index, ensure_ascii=False, indent=1),
                                                            encoding="utf-8")
     return len(keep)
+
+
+def merge_split(work: Path, out_root: Path, name: str, tasks: list[str] | None = None, per_task: int | None = None) -> int:
+    """작업마다 따로: <out_root>/<작업 이름>/ 이 각각 독립된 LeRobot 데이터셋이 된다."""
+    names = tasks or sorted({r["task"] for r in load_reports(work).values()})
+    return sum(merge(work, out_root / t, f"local/{name}_{t}", tasks=[t], per_task=per_task) for t in names)

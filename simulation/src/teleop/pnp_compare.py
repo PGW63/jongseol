@@ -211,7 +211,9 @@ class Runner:
         self.cube_dof = int(self.model.joint("cube").dofadr[0])
         self.target_mocap = int(self.model.body("target").mocapid[0])
         self.cube_geom = self.model.geom("cube").id
-        self.grip_bodies = {self.model.body(PREFIX + b).id for b in ("gripper", "moving_jaw_so101_v1")}
+        # 평행 링크 그리퍼: 손가락·링크·몸통 어디든 닿아 있으면 아직 놓지 않은 것
+        self.grip_bodies = {self.model.body(PREFIX + b).id for b in
+                            ("gripper", "parallel_gripper", "link_1", "finger_1", "link_2", "finger_2")}
         self.dt = 1.0 / args.fps
         self.steps_per_tick = max(1, round(self.dt / self.model.opt.timestep))
 

@@ -21,7 +21,8 @@ from pathlib import Path
 
 import numpy as np
 
-from teleop.constants import JOINT_NAMES, MUJOCO_JOINT_RANGE
+from autogen.kinematics import ARM_RANGE
+from teleop.constants import JOINT_NAMES
 
 # 기본 기준값. --thresholds JSON 으로 덮어쓸 수 있다
 DEFAULTS = {
@@ -30,13 +31,15 @@ DEFAULTS = {
     "others_move": 0.02,  # 대상이 아닌 물체가 움직여도 되는 거리 (m)
     "others_rot_deg": 12.0,
     "container_move": 0.03,
+    "roll_over_deg": 1.0,
     "max_cmd_speed": 4.0,  # rad/s, 팔 관절 명령 속도
     "grasp_hold_ratio": 0.9,  # 들고 옮기는 동안 두 조가 닿아 있어야 하는 비율
     "slip": 0.015,  # 손 기준 물체 위치가 변해도 되는 양 (m)
     "release_frames": 4,  # 끝에서 이만큼은 집게가 물체에서 떨어져 있어야 한다
     "rest_speed": 0.03,  # 끝에서 물체 속도 (m/s)
+    "return_err": 0.12,  # rad, 복귀 자세 오차
     "min_image_std": 4.0,
-    "max_action_state_gap": 20.0,  # 팔 관절 action-state 평균 차이 (정규화 단위)
+    "max_action_state_gap": 20.0,  # 팔 관절 action-state 평균 차이 (도)
 }
 
 
@@ -84,7 +87,7 @@ def check_sim(tr: dict, meta: dict, th: dict, rep: Report) -> dict:
     T = len(tr["t"])
     groups = meta["groups"]
     spec = meta["spec"]
-    task = meta["task"]
+    task = meta.get("kind") or meta["task"]
     phases = meta["phases"]
     phase = np.array([phases[i] for i in tr["phase"]])
     summary: dict = {}
@@ -106,10 +109,12 @@ def check_sim(tr: dict, meta: dict, th: dict, rep: Report) -> dict:
             "집게가 아닌 팔 링크가 무언가에 닿은 프레임 수")
     pen = float(tr["pen"].max())
     rep.add("penetration", pen <= th["max_penetration"], round(pen, 4), th["max_penetration"], "최대 관통 깊이 (m)")
-    lo = np.array([MUJOCO_JOINT_RANGE[j][0] for j in JOINT_NAMES])
-    hi = np.array([MUJOCO_JOINT_RANGE[j][1] for j in JOINT_NAMES])
+    lo = np.array([ARM_RANGE[j][0] for j in JOINT_NAMES])
+    hi = np.array([ARM_RANGE[j][1] for j in JOINT_NAMES])
     in_range = bool(((tr["cmd"] >= lo - 1e-6) & (tr["cmd"] <= hi + 1e-6)).all())
     rep.add("joint_limits", in_range, None, None, "명령이 관절 범위 안")
+    over = float(np.degrees(max((lo[4] - tr["q"][:, 4]).max(), (tr["q"][:, 4] - hi[4]).max())))
+    rep.add("wrist_roll_limit", over <= th["roll_over_deg"], round(over, 2), th["roll_over_deg"], "실제 손목 회전이 제한(정면 ±70도)을 넘은 각 (도)")
     if T > 1:
         dq = np.abs(np.diff(tr["cmd"][:, :5], axis=0)) * fps
         k, j = np.unravel_index(np.argmax(dq), dq.shape)
@@ -118,6 +123,10 @@ def check_sim(tr: dict, meta: dict, th: dict, rep: Report) -> dict:
     else:
         v, detail = 0.0, None
     rep.add("cmd_speed", v <= th["max_cmd_speed"], detail, th["max_cmd_speed"], "팔 관절 명령 최대 속도 (rad/s)")
+
+    if "return_q" in spec:
+        err = float(np.abs(tr["q"][-1, :5] - np.array(spec["return_q"])[:5]).max())
+        rep.add("returned", err <= th["return_err"], round(err, 3), th["return_err"], "끝에서 복귀 자세와의 관절 차이 (rad)")
 
     target = spec.get("object")
     container = spec.get("container")
@@ -185,7 +194,8 @@ def check_sim(tr: dict, meta: dict, th: dict, rep: Report) -> dict:
                 pc = tr[f"pos__{container}"][-1] if f"pos__{container}" in tr else None
                 # 용기가 조금 밀렸을 수 있으므로 끝 자세 기준으로 다시 계산
                 center = np.array(cg["center"]) + ((pc[:2] - tr[f"pos__{container}"][0][:2]) if pc is not None else 0)
-                rel = p_obj[-1, :2] - center
+                p_end = p_obj[-1] + _quat_mat(tr[f"quat__{target}"][-1]) @ np.array(spec.get("center_local", [0.0, 0.0, 0.0]))
+                rel = p_end[:2] - center
                 c, s = np.cos(-cg["yaw"]), np.sin(-cg["yaw"])
                 local = np.array([c * rel[0] - s * rel[1], s * rel[0] + c * rel[1]])
                 if cg["shape"] == "circle":
@@ -250,13 +260,13 @@ def check_data(ep_dir: Path, meta: dict, th: dict, rep: Report) -> None:
     st = np.stack(hf["observation.state"])
     ts = np.asarray(hf["timestamp"], float)
     finite = np.isfinite(act).all() and np.isfinite(st).all()
-    arm_ok = (np.abs(act[:, :5]) <= 100.5).all() and (np.abs(st[:, :5]) <= 105).all()
+    arm_ok = (np.abs(act[:, :5]) <= 170).all() and (np.abs(st[:, :5]) <= 175).all()
     grip_ok = ((act[:, 5] >= -10) & (act[:, 5] <= 110)).all() and ((st[:, 5] >= -15) & (st[:, 5] <= 115)).all()
     rep.add("action_state_range", bool(finite and arm_ok and grip_ok), None, None,
-            "action/state 가 유한하고 정규화 범위 안 (팔 ±100, 그리퍼 0~100)")
+            "action/state 가 유한하고 범위 안 (팔 ±170 도, 그리퍼 0~100)")
     gap = float(np.abs(act[:, :5] - st[:, :5]).mean())
     rep.add("action_state_consistent", gap <= th["max_action_state_gap"], round(gap, 2), th["max_action_state_gap"],
-            "팔 관절 action 과 state 의 평균 차이 (정규화 단위)")
+            "팔 관절 action 과 state 의 평균 차이 (도)")
     dts = np.diff(ts)
     rep.add("timestamps", bool(len(dts) == 0 or (np.abs(dts - 1 / meta["fps"]) < 1e-3).all()), None, None,
             f"timestamp 간격이 1/{meta['fps']} s")

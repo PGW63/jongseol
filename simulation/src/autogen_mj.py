@@ -6,6 +6,10 @@
     # 저장할 때마다 같은 워커가 바로 검증 (순차)
     .venv/bin/python src/autogen_mj.py run --name so101_atomic --episodes 50 --workers 4 --validate inline
 
+    # 시작 자세 고정 (실물 시작 평균) + 끝나면 시작 자세로 복귀, 물체 배치는 작업마다 고정 (+작은 흔들림)
+    .venv/bin/python src/autogen_mj.py run --name so101_trolley_fixedstart_narrow --tasks atomic --per-task 50 --split --fps 25 \
+        --fixed-start real_mean --return-to start --config models/atomic_tasks_narrow.json
+
     # 작업 고르기 (이름:가중치)
     .venv/bin/python src/autogen_mj.py run --tasks pick_place:2,place_in:2,open_drawer,close_drawer,press_bell,pick
 
@@ -21,6 +25,7 @@
     <datasets>/<name>_work/episodes/epXXXXXX/   에피소드 하나 = 작은 LeRobot 데이터셋 + sim/ (검증용 기록) + report.json
     <datasets>/<name>_work/ci_log.jsonl         결과가 나올 때마다 한 줄
     <datasets>/<name>_work/summary.json         작업별 통과율, 실패 이유
+    <datasets>/<name>/<작업>/                    --split 이면 작업마다 따로
     <datasets>/<name>/                           통과한 에피소드만 합친 최종 LeRobot 데이터셋 (data_mj.py 와 같은 형식)
 """
 
@@ -33,11 +38,14 @@ ROOT = Path(__file__).resolve().parents[1]
 SCENE = ROOT / "models" / "scene" / "scene_trolley.xml"
 CONFIG = ROOT / "models" / "autogen.json"
 DATASETS = ROOT.parent / "datasets"
+ATOMIC_CONFIG = ROOT / "models" / "atomic_tasks.json"
 
 
 def parse_tasks(s: str | None) -> dict[str, float] | None:
-    from autogen.tasks import TASKS
+    from autogen.tasks import ATOMIC, TASKS
 
+    if s == "atomic":  # 트롤리 원자 작업 8 개
+        return {t.name: 1.0 for t in ATOMIC}
     if not s:
         return {t: 1.0 for t in TASKS}
     out = {}
@@ -47,6 +55,10 @@ def parse_tasks(s: str | None) -> dict[str, float] | None:
             sys.exit(f"알 수 없는 작업: {name} (가능: {', '.join(TASKS)})")
         out[name] = float(w or 1.0)
     return out
+
+
+ATOMIC_NAMES = ("open_the_drawer", "close_the_drawer", "pouch_to_tray", "sachet_to_tray", "cream_to_tray", "eyedrop_to_tray",
+                "tablet_to_cup", "stick_to_tray")
 
 
 def parse_mix(s: str | None) -> dict | None:
@@ -59,12 +71,23 @@ def parse_mix(s: str | None) -> dict | None:
     return out
 
 
+def fixed_start(name: str | None) -> list | None:
+    if not name:
+        return None
+    from autogen.start_pose import fixed_pose
+
+    return fixed_pose(name)
+
+
 def episode_cfg(args) -> dict:
     return {
         "xml": SCENE,
-        "randomize": Path(args.config),
+        "randomize": Path(args.config or (ATOMIC_CONFIG if args.tasks == "atomic" or getattr(args, "task", None) in ATOMIC_NAMES
+                                         else CONFIG)),
         "fps": args.fps,
         "start_mix": parse_mix(args.start_mix),
+        "fixed_start": fixed_start(args.fixed_start),
+        "return_to": args.return_to,
         "noise_scale": args.noise,
         "encoder_threads": args.encoder_threads,
         "vcodec": args.vcodec,
@@ -81,14 +104,19 @@ def paths(args) -> tuple[Path, Path]:
 
 
 def cmd_run(args) -> None:
-    from autogen.pipeline import Orchestrator, merge
+    from autogen.pipeline import Orchestrator, merge, merge_split
 
     work, final = paths(args)
-    orch = Orchestrator(work, episode_cfg(args), parse_tasks(args.tasks), args.episodes, args.workers,
-                        args.validators, args.validate, thresholds(args), args.seed)
+    tasks = parse_tasks(args.tasks)
+    target = args.per_task * len(tasks) if args.per_task else args.episodes
+    orch = Orchestrator(work, episode_cfg(args), tasks, target, args.workers,
+                        args.validators, args.validate, thresholds(args), args.seed, per_task=args.per_task)
     orch.run()
     if not args.no_merge:
-        n = merge(work, final, f"local/{args.name}")
+        if args.split:
+            n = merge_split(work, final, args.name, list(tasks), per_task=args.per_task)
+        else:
+            n = merge(work, final, f"local/{args.name}", per_task=args.per_task)
         print(f"최종 데이터셋: {final} ({n} 에피소드)")
 
 
@@ -111,11 +139,14 @@ def cmd_validate(args) -> None:
 
 
 def cmd_merge(args) -> None:
-    from autogen.pipeline import merge
+    from autogen.pipeline import merge, merge_split
 
     work, final = paths(args)
-    n = merge(work, final, f"local/{args.name}", limit=args.limit,
-              tasks=list(parse_tasks(args.tasks)) if args.tasks else None)
+    tasks = list(parse_tasks(args.tasks)) if args.tasks else None
+    if args.split:
+        n = merge_split(work, final, args.name, tasks, per_task=args.per_task)
+    else:
+        n = merge(work, final, f"local/{args.name}", limit=args.limit, per_task=args.per_task, tasks=tasks)
     print(f"최종 데이터셋: {final} ({n} 에피소드)")
 
 
@@ -196,13 +227,19 @@ def main() -> None:
     def common(p):
         p.add_argument("--name", default="so101_atomic", help="데이터셋 이름")
         p.add_argument("--root", help=f"데이터셋 상위 폴더 (기본: {DATASETS})")
-        p.add_argument("--config", default=str(CONFIG), help="환경 랜덤화 설정 JSON")
+        p.add_argument("--config", help="환경 랜덤화 설정 JSON (기본: --tasks atomic 이면 models/atomic_tasks.json, 아니면 models/autogen.json)")
         p.add_argument("--thresholds", help="검증 기준값을 덮어쓸 JSON (autogen/checks.py DEFAULTS 참고)")
         p.add_argument("--fps", type=int, default=20)
         p.add_argument("--noise", type=float, default=1.0, help="관절 노이즈 배율 (0 이면 끔)")
+        p.add_argument("--fixed-start", choices=["rest", "home", "real_mean"],
+                       help="시작 자세를 하나로 고정 (start-mix 무시). rest = 접힌 휴식, home = 작업 준비, real_mean = 실물 시작 평균")
+        p.add_argument("--return-to", choices=["real_end", "start"], default="real_end",
+                       help="끝나고 돌아갈 자세: real_end = 실물 끝 자세 분포, start = 시작 자세 그대로")
         p.add_argument("--start-mix", help="시작 자세 비율 예: random:0.35,near_object:0.35,home:0.15,rest:0.15")
         p.add_argument("--encoder-threads", type=int, default=2, help="워커마다 비디오 인코더 스레드")
-        p.add_argument("--tasks", help="작업:가중치 목록 (기본: 전부 같은 비율)")
+        p.add_argument("--tasks", help="작업:가중치 목록 (기본: 전부 같은 비율). atomic = 트롤리 원자 작업 8 개")
+        p.add_argument("--per-task", type=int, help="작업마다 통과 개수를 이만큼씩 (--episodes 대신)")
+        p.add_argument("--split", action="store_true", help="작업마다 폴더를 나눠 <name>/<작업>/ 에 따로 합친다")
         p.add_argument("--vcodec", help="비디오 코덱 (기본: LeRobot 기본 libsvtav1, 빠르게 하려면 h264)")
 
     p = sub.add_parser("run", help="생성 + 검증 + 병합")

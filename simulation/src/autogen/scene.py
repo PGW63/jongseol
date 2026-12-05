@@ -89,6 +89,23 @@ class SceneInfo:
     params: dict = field(default_factory=dict)  # 기록용 (어떻게 흔들었는지)
 
 
+def _mid(hull: np.ndarray, local: np.ndarray, theta: float) -> np.ndarray:
+    """local 을 theta 돌려 옮긴 것이 hull 일 때 옮긴 자리."""
+    return hull[0] - _rot(theta) @ local[0]
+
+
+def _draw(rng: np.random.Generator, cfg: dict, key: str) -> float:
+    """범위 안에서 하나 뽑는다. sigma 에 key 가 있으면 범위 가운데를 평균으로 하는 (범위에서 자른) 가우시안, 없으면 균등."""
+    lo, hi = cfg[key]
+    sd = cfg.get("sigma", {}).get(key)
+    if sd is None:
+        return float(rng.uniform(lo, hi))
+    while True:
+        v = float(rng.normal((lo + hi) / 2, sd))
+        if lo <= v <= hi:
+            return v
+
+
 class SceneFactory:
     def __init__(self, xml: Path, config: Path | dict):
         self.xml = Path(xml).resolve()
@@ -99,12 +116,17 @@ class SceneFactory:
         for n in self.cfg.get("exclude_bodies", []):
             # 재질·메쉬도 같이 뺀다: 재질 수만큼 난수를 쓰므로 남겨 두면 같은 seed 의 결과가 달라진다
             body = self.base_spec.body(n)
-            mats, meshes = {g.material for g in body.geoms} - {""}, {g.meshname for g in body.geoms} - {""}
+            mats, meshes = ({getattr(g, k) for g in body.find_all("geom")} - {""} for k in ("material", "meshname"))
             self.base_spec.delete(body)
             for m in mats:
                 self.base_spec.delete(self.base_spec.material(m))
             for m in meshes:
                 self.base_spec.delete(self.base_spec.mesh(m))
+        # 실물 카메라 자리: 보이지 않는 공을 두어 팔이 카메라를 치고 지나가지 않게 한다 (계획과 물리 모두에서 막힌다)
+        for cam, r in self.cfg.get("camera_keepout", {}).items():
+            c = self.base_spec.camera(cam)
+            b = self.base_spec.worldbody.add_body(name=f"keepout_{cam}", pos=c.pos)
+            b.add_geom(name=f"keepout_{cam}", type=mujoco.mjtGeom.mjGEOM_SPHERE, size=[r, 0, 0], group=3, rgba=[0, 0, 0, 0])
         self.lo = np.array([self.cfg["bounds"]["x"][0], self.cfg["bounds"]["y"][0]])
         self.hi = np.array([self.cfg["bounds"]["x"][1], self.cfg["bounds"]["y"][1]])
         self.margin = float(self.cfg.get("margin", 0.0))
@@ -121,7 +143,7 @@ class SceneFactory:
         for name, o in self.cfg["objects"].items():
             ids = [model.body(n).id for n in o["bodies"]]
             pts = body_points(model, data, ids)[:, :2]
-            if name == "drawer":
+            if name == "drawer" and o.get("swept", True):  # swept=false: 상단 서랍처럼 물건 위로 지나가면 앞자리를 막지 않는다
                 # 서랍을 끝까지 뺀 자리도 윤곽에 넣는다 (앞에 물건이 있으면 못 연다)
                 for j in ("drawer_lower_slide", "drawer_upper_slide"):
                     data.qpos[model.joint(j).qposadr[0]] = 0.17
@@ -141,23 +163,96 @@ class SceneFactory:
 
     # ── 배치 ─────────────────────────────────────────────────────────
 
-    def _fits(self, hull: np.ndarray, placed: list[np.ndarray]) -> bool:
+    def _fits(self, hull: np.ndarray, placed: list[np.ndarray], margin: float | None = None) -> bool:
+        margin = self.margin if margin is None else margin
         inside = (hull >= self.lo).all() and (hull <= self.hi).all()
-        return inside and all(separated(hull, other, self.margin) for other in placed)
+        return inside and all(separated(hull, other, margin) for other in placed)
 
-    def _sample_layout(self, rng: np.random.Generator, present: list[str], props: list[dict]):
+    @staticmethod
+    def _lying_hull(c: dict) -> np.ndarray:
+        """눕힌 원통의 윤곽 (긴 쪽이 로컬 y)."""
+        rad, hz = c["lying"]["radius"], c["lying"]["half_z"]
+        return np.array([[-rad, -hz], [rad, -hz], [rad, hz], [-rad, hz]])
+
+    anchor_key: str | None = None  # anchor.layouts 를 쓸 때 고를 작업 이름
+
+    def _anchored_layout(self, rng: np.random.Generator, present: list[str], anchor: dict):
+        """고정 배치 + 작은 흔들림 (위치 과적합 실험용). anchor.layout = 통과한 에피소드의 meta.scene.params.layout.
+
+        바닥 물체는 jitter_xy (m), jitter_deg 만큼 흔들고 겹치면 다시 뽑는다 (안 되면 원래 자리).
+        도마 위 물체는 받침에서 떨어지지 않게 jitter_on (m) 만 흔든다.
+        """
+        # layouts = 작업별 배치 (Generator.prepare 가 anchor_key 에 작업 이름을 넣는다), layout = 모든 작업 공통
+        L = anchor["layouts"][self.anchor_key] if "layouts" in anchor else anchor["layout"]
+        j, jr, jon = anchor.get("jitter_xy", 0.01), np.radians(anchor.get("jitter_deg", 5)), anchor.get("jitter_on", 0.004)
         placed = list(self.nominal_obstacles)
         poses = {}
         for name in present:
+            dx, dy, th, dz, lying = L[name]
             o = self.objects[name]
-            c = o["cfg"]
-            for _ in range(self.max_tries):
-                d = np.array([rng.uniform(*c["x"]), rng.uniform(*c["y"])])
-                theta = np.radians(rng.uniform(*c["rot_deg"]))
-                hull = (o["hull"] - o["center"]) @ _rot(theta).T + o["center"] + d
-                if self._fits(hull, placed):
+            local = self._lying_hull(o["cfg"]) if lying else o["hull"] - o["center"]
+            if dz:
+                poses[name] = (np.array([dx, dy]) + rng.uniform(-jon, jon, 2), th + rng.uniform(-jr, jr), dz, bool(lying))
+                continue
+            for k in range(self.max_tries + 1):
+                last = k == self.max_tries
+                d = np.array([dx, dy]) + (0 if last else rng.uniform(-j, j, 2))
+                theta = th + (0 if last else rng.uniform(-jr, jr))
+                hull = local @ _rot(theta).T + o["center"] + d
+                if last or self._fits(hull, placed, o["cfg"].get("margin")):
                     placed.append(hull)
-                    poses[name] = (d, theta)
+                    poses[name] = (d, theta, 0.0, bool(lying))
+                    break
+        return poses
+
+    def _sample_layout(self, rng: np.random.Generator, present: list[str], props: list[dict]):
+        if self.cfg.get("anchor"):
+            return self._anchored_layout(rng, present, self.cfg["anchor"])
+        placed = list(self.nominal_obstacles)
+        poses = {}
+        on_board: list[np.ndarray] = []  # 도마 위에 놓인 물체 윤곽
+        for name in present:
+            o = self.objects[name]
+            base = o["cfg"]
+            for _ in range(self.max_tries):
+                c = base
+                if "choices" in base:  # 여러 배치 방식 중 하나 (p = 가중치)
+                    w = np.array([q["p"] for q in base["choices"]], float)
+                    c = {**base, **base["choices"][rng.choice(len(w), p=w / w.sum())]}
+                lying = rng.random() < c.get("p_lying", 0.0)
+                on = c.get("on")
+                if on and on["body"] in poses and rng.random() < on["p"]:
+                    # 도마 같은 받침 위: rect = 씬 XML 자리 기준 놓아도 되는 사각형
+                    b = self.objects[on["body"]]
+                    bd, bth = poses[on["body"]][:2]
+                    (x0, x1), (y0, y1) = on["rect"]
+                    local = self._lying_hull(c) if lying else o["hull"] - o["center"]
+                    theta = np.radians(rng.uniform(*c["rot_deg"]))
+                    h0 = local @ _rot(theta).T + np.array([rng.uniform(x0, x1), rng.uniform(y0, y1)])
+                    if (h0 < [x0, y0]).any() or (h0 > [x1, y1]).any():
+                        continue
+                    hull = (h0 - b["center"]) @ _rot(bth).T + b["center"] + bd
+                    if all(separated(hull, q, c.get("margin", self.margin)) for q in on_board):
+                        on_board.append(hull)
+                        poses[name] = (hull.min(0) * 0 + (_mid(h0, local, theta) - b["center"]) @ _rot(bth).T + b["center"] + bd - o["center"],
+                                       theta + bth, on["z"], lying)
+                        break
+                    continue
+                if "polar" in c:
+                    # 어깨 기준 극좌표로 뽑는 절대 위치 (팔이 닿는 부채꼴). radial 이면 물체의 긴 변(로컬 y)이 로봇 쪽을 향한다
+                    r, phi = rng.uniform(*c["polar"]["r"]), rng.uniform(*np.radians(c["polar"]["phi_deg"]))
+                    d = SHOULDER_XY + r * np.array([np.cos(phi), np.sin(phi)]) - o["center"]
+                else:
+                    d = np.array([_draw(rng, c, "x"), _draw(rng, c, "y")])
+                theta = np.radians(_draw(rng, c, "rot_deg"))
+                if c.get("radial"):
+                    w, _, _, z = o["quat"][o["bodies"][0]]
+                    theta += phi - np.pi / 2 - 2 * np.arctan2(z, w)  # 씬 XML 에서 돌려 둔 만큼 뺀다
+                local = self._lying_hull(c) if lying else o["hull"] - o["center"]
+                hull = local @ _rot(theta).T + o["center"] + d
+                if self._fits(hull, placed, c.get("margin")):
+                    placed.append(hull)
+                    poses[name] = (d, theta, 0.0, lying)
                     break
             else:
                 return None
@@ -243,11 +338,21 @@ class SceneFactory:
                 for b in o["bodies"]:
                     spec.delete(spec.body(b))
                 continue
-            d, theta = poses[name]
+            d, theta, dz, lying = poses[name]
             qz = _quat_z(theta)
+            if lying:
+                ly = o["cfg"]["lying"]
+                body = spec.body(o["bodies"][0])
+                # 로컬 z(병의 축)를 수평으로: x 축으로 -90 도 -> z 가 +y 를 본다
+                quat = _mulq(qz, np.array([np.sqrt(0.5), -np.sqrt(0.5), 0, 0]))
+                axis = np.array([-np.sin(theta), np.cos(theta)])
+                body.pos = [*(o["center"] + d - axis * ly["half_z"]), TABLE_Z + dz + ly["radius"] + 0.0008]
+                body.quat = quat
+                continue
             for b in o["bodies"]:
                 pos = o["pos"][b].copy()
                 pos[:2] = (pos[:2] - o["center"]) @ _rot(theta).T + o["center"] + d
+                pos[2] += dz
                 # 고정 물체의 부모(trolley)는 원점에 있으므로 월드 좌표 = 로컬 좌표
                 spec.body(b).pos = pos
                 spec.body(b).quat = _mulq(qz, o["quat"][b])
@@ -283,7 +388,7 @@ class SceneFactory:
         params = {
             "appearance": self._appearance(model, rng),
             "physics": self._physics(model, rng, present, props),
-            "layout": {n: [*map(float, poses[n][0]), float(poses[n][1])] for n in present},
+            "layout": {n: [*map(float, poses[n][0]), float(poses[n][1]), float(poses[n][2]), bool(poses[n][3])] for n in present},
             "n_extra_lights": n_extra,
         }
         # 질량/게인/감쇠를 바꿨으니 파생 상수를 다시 계산 (data 를 덮어쓰므로 상태를 정하기 전에)
@@ -294,6 +399,8 @@ class SceneFactory:
             dc = self.cfg.get("drawers", {"p_open": 0.0})
             for j in ("drawer_lower_slide", "drawer_upper_slide"):
                 v = float(rng.uniform(*dc["open"])) if rng.random() < dc["p_open"] else 0.0
+                if j not in dc.get("joints", [j]):
+                    v = 0.0
                 data.qpos[model.joint(j).qposadr[0]] = v
                 drawer_open[j] = v
         mujoco.mj_forward(model, data)
@@ -325,6 +432,10 @@ class SceneFactory:
         if "trolley_brightness" in app:
             t = m.material("mat_trolley").id
             m.mat_rgba[t, :3] = np.clip(m.mat_rgba[t, :3] * rng.uniform(*app["trolley_brightness"]), 0, 1)
+        if "cup_colors" in app:  # 실물은 컵이 여러 종류다
+            cc = app["cup_colors"]
+            w = np.array([q["p"] for q in cc], float)
+            m.mat_rgba[m.material("mat_cup").id, :3] = cc[rng.choice(len(w), p=w / w.sum())]["rgb"]
         # 실제 물체 재질은 색을 조금만 흔든다 (실물과 너무 달라지지 않게)
         tint = app.get("object_tint", 0.0)
         bright = app.get("object_brightness", [1, 1])

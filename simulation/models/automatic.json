@@ -12,7 +12,7 @@
   "bounds": {"x": [0.0, 0.935], "y": [0.0, 0.485]},
   "margin": 0.003,
   "max_tries": 200,
-  "obstacles": ["so101_base"],
+  "obstacles": ["so101_base", "purple_base"],
   "floor": {
     "geom": "floor",
     "materials": ["mat_floor", "mat_floor_plain", "mat_floor_wood", "mat_floor_wood_dark",
@@ -25,12 +25,11 @@
   "objects": {
     "drawer":     {"bodies": ["case_lower", "case_upper"], "x": [0.0, 0.0],     "y": [0.0, 0.0],     "rot_deg": [-5, 5]},
     "bell":       {"bodies": ["bell_base"],                "x": [-0.02, 0.02],  "y": [-0.02, 0.02],  "rot_deg": [-10, 10]},
-    "pill_tray":  {"bodies": ["pill_tray"],                "x": [-0.02, 0.02],  "y": [-0.02, 0.02],  "rot_deg": [-10, 10]},
+    "pill_tray":  {"bodies": ["pill_tray"],                "x": [-0.02, 0.02],  "y": [-0.01, 0.003], "rot_deg": [-4, 4]},
     "pill_rest2": {"bodies": ["pill_rest2"],               "x": [-0.02, 0.02],  "y": [-0.02, 0.02],  "rot_deg": [-10, 10]},
     "pill_rest3": {"bodies": ["pill_rest3"],               "x": [-0.02, 0.02],  "y": [-0.02, 0.02],  "rot_deg": [-10, 10]},
-    "cup":        {"bodies": ["cup"],                      "x": [-0.02, 0.02],  "y": [-0.02, 0.02],  "rot_deg": [-10, 10]},
+    "cup":        {"bodies": ["cup"],                      "x": [-0.02, 0.02],  "y": [-0.01, 0.01],  "rot_deg": [-30, 30]},
     "pouch":      {"bodies": ["pouch"],                    "x": [-0.02, 0.02],  "y": [-0.02, 0.02],  "rot_deg": [-10, 10]},
-    "blue_cup":   {"bodies": ["blue_cup"],             "x": [-0.02, 0.02],  "y": [-0.02, 0.02],  "rot_deg": [-10, 10]},
     "medicine1":  {"bodies": ["medicine1"],            "x": [-0.02, 0.02],  "y": [-0.02, 0.02],  "rot_deg": [-10, 10]},
     "medicine2":  {"bodies": ["medicine2"],            "x": [-0.02, 0.02],  "y": [-0.02, 0.02],  "rot_deg": [-10, 10]},
     "medicine3":  {"bodies": ["medicine3"],            "x": [-0.02, 0.02],  "y": [-0.02, 0.02],  "rot_deg": [-10, 10]},

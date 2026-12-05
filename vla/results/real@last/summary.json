@@ -1,0 +1,15 @@
+{
+  "base/real": {
+    "mae_arm": 9.48,
+    "mae_arm_early": 11.11,
+    "mae_grip": 10.9,
+    "n": 19
+  },
+  "base/sim": {
+    "mae_arm": 15.47,
+    "mae_arm_early": 15.53,
+    "mae_grip": 22.74,
+    "n": 40
+  },
+  "policy": "/media/gw/새 볼륨/jongseol/vla_runs/real/checkpoints/last/pretrained_model"
+}

@@ -9,6 +9,7 @@ MuJoCo 는 왜곡 없는 핀홀 카메라만 그릴 수 있다. 그래서
 캘리 값은 src/camera-cali/<name>_cam/config.py 에서 읽는다 (intrinsic_cali.py 의 결과).
 """
 
+import functools
 import importlib.util
 import math
 from pathlib import Path
@@ -40,21 +41,8 @@ class RealCamera:
     """MuJoCo 카메라 하나를 실제 카메라처럼 그린다. 렌더러를 만드므로 그리는 스레드에서 만들어야 한다."""
 
     def __init__(self, model: mujoco.MjModel, camera: str, calib_name: str):
-        cfg = load_intrinsics(calib_name)
-        K, dist = np.array(cfg.camera_matrix, float), np.array(cfg.dist_coeffs, float)
-        self.width, self.height = cfg.width, cfg.height
-
-        # 실제 화면 픽셀마다 왜곡을 걷어낸 광선 (x, y) = (X/Z, Y/Z)
-        u, v = np.meshgrid(np.arange(self.width, dtype=np.float64), np.arange(self.height, dtype=np.float64))
-        pix = np.stack([u, v], axis=-1).reshape(-1, 1, 2)
-        criteria = (cv2.TERM_CRITERIA_COUNT | cv2.TERM_CRITERIA_EPS, 100, 1e-9)
-        rays = cv2.undistortPointsIter(pix, K, dist, None, None, criteria).reshape(-1, 2)
-        back, _ = cv2.projectPoints(np.column_stack([rays, np.ones(len(rays))]), np.zeros(3), np.zeros(3), K, dist)
-        valid = (np.linalg.norm(back.reshape(-1, 2) - pix.reshape(-1, 2), axis=1) < MAX_REPROJ_PX)
-        valid &= np.all(np.abs(rays) < MAX_RAY_TAN, axis=1)
+        self.width, self.height, K, rays, valid = self._rays(calib_name)
         self.valid = valid.reshape(self.height, self.width)
-        if not valid.all():
-            rays = self._extend_radially(pix.reshape(-1, 2), rays, valid, K)
 
         # 모든 광선을 다 담는 핀홀 화면. 초점거리는 실제 카메라의 큰 쪽에 맞춰 가운데 해상도를 잃지 않게 하고,
         # 모델의 오프스크린 버퍼(<visual><global offwidth/offheight>)를 넘으면 줄인다
@@ -73,6 +61,25 @@ class RealCamera:
         rays = rays.reshape(self.height, self.width, 2)
         self.map_x = (f * rays[..., 0] + (rw - 1) / 2).astype(np.float32)
         self.map_y = (f * rays[..., 1] + (rh - 1) / 2).astype(np.float32)
+
+    @staticmethod
+    @functools.lru_cache(maxsize=None)
+    def _rays(calib_name: str):
+        """(폭, 높이, K, 픽셀마다 광선 (N, 2), 왜곡 모델이 맞는 픽셀인가)."""
+        cfg = load_intrinsics(calib_name)
+        K, dist = np.array(cfg.camera_matrix, float), np.array(cfg.dist_coeffs, float)
+
+        # 실제 화면 픽셀마다 왜곡을 걷어낸 광선 (x, y) = (X/Z, Y/Z)
+        u, v = np.meshgrid(np.arange(cfg.width, dtype=np.float64), np.arange(cfg.height, dtype=np.float64))
+        pix = np.stack([u, v], axis=-1).reshape(-1, 1, 2)
+        criteria = (cv2.TERM_CRITERIA_COUNT | cv2.TERM_CRITERIA_EPS, 100, 1e-9)
+        rays = cv2.undistortPointsIter(pix, K, dist, None, None, criteria).reshape(-1, 2)
+        back, _ = cv2.projectPoints(np.column_stack([rays, np.ones(len(rays))]), np.zeros(3), np.zeros(3), K, dist)
+        valid = (np.linalg.norm(back.reshape(-1, 2) - pix.reshape(-1, 2), axis=1) < MAX_REPROJ_PX)
+        valid &= np.all(np.abs(rays) < MAX_RAY_TAN, axis=1)
+        if not valid.all():
+            rays = RealCamera._extend_radially(pix.reshape(-1, 2), rays, valid, K)
+        return cfg.width, cfg.height, K, rays, valid
 
     @staticmethod
     def _extend_radially(pix: np.ndarray, rays: np.ndarray, valid: np.ndarray, K: np.ndarray) -> np.ndarray:

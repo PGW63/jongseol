@@ -2,8 +2,8 @@
 
 그리퍼 끝 site (so101_gripperframe) 의 로컬 축
     +x : 접근 방향 (손목에서 손가락 끝 쪽)
-    +z : 집는 방향. 고정 조(fixed jaw)는 z = -0.02 에 있고, 움직이는 조가 +z 쪽에서 닫혀 온다.
-    site 원점은 손가락 끝 높이 (조 사이)
+    +z : 벌어지는 방향. 두 손가락이 ±z 쪽에서 대칭으로 닫힌다 (물체 중심을 site 원점에 둔다)
+    site 원점은 두 패드 사이 가운데. 패드 끝은 +x 로 tip_ext(그리퍼 각) 만큼 더 나가 있다 (링크가 도는 만큼 앞뒤로 움직인다)
 """
 
 import mujoco
@@ -18,15 +18,33 @@ ARM = JOINT_NAMES[:5]  # IK 로 푸는 관절 (그리퍼 제외)
 # 그리퍼 각도 (rad). closed 는 리더 매핑의 gripper_closed_safe 와 같다
 GRIP_CLOSED = -0.1
 GRIP_RANGE = MUJOCO_JOINT_RANGE["gripper"]
-# 고정 조 안쪽 면의 site 로컬 z. 폭 w 인 물체를 잡으려면 물체 중심을 z = FIXED_JAW_Z + w/2 에 둔다
-FIXED_JAW_Z = -0.019
+
+# 손목 회전 제한: 카메라가 정면(위)을 보는 각도에서 양쪽 70도 (실물은 선 때문에 더 못 돈다)
+WRIST_ROLL_FRONT, WRIST_ROLL_LIMIT = np.radians(-2.1), np.radians(70)
+ARM_RANGE = {**MUJOCO_JOINT_RANGE, "wrist_roll": (WRIST_ROLL_FRONT - WRIST_ROLL_LIMIT, WRIST_ROLL_FRONT + WRIST_ROLL_LIMIT)}
+
+# 평행 링크 그리퍼 (so101.xml, assets/linkage_gripper): 링크 각 = LINK_RATIO * 그리퍼 각 + LINK_0
+LINK_RATIO = 0.6246
+LINK_0 = LINK_RATIO * 0.1 - 0.6288
+LINK_LEN, PIN_X, PAD_X = 0.034, 0.0468, 0.0265  # 링크 길이, 핀 x, 핀에서 패드 안쪽 면까지
+TIP_BASE = 0.069 + 0.0296 - 0.1215  # (핀 y + 핀에서 패드 끝) - site y
+LINK_JOINTS = [f"{n}_{i}" for i in (1, 2) for n in ("link", "finger", "bar")]
+
+
+def gap_for_grip(g: float) -> float:
+    """그리퍼 각도(rad) -> 두 패드 사이 간격(m)."""
+    return 2 * (PIN_X - PAD_X + LINK_LEN * np.sin(LINK_0 + LINK_RATIO * g))
 
 
 def grip_for_gap(gap: float) -> float:
-    """조 사이 간격(m) -> 그리퍼 각도(rad). 시뮬레이션에서 잰 값을 선형 보간."""
-    angles = np.array([-0.17, -0.1, 0.0, 0.3, 0.6, 0.8, 1.0, 1.2, 1.5, 1.74])
-    gaps = np.array([0.0046, 0.0089, 0.0163, 0.0392, 0.0614, 0.0755, 0.0889, 0.1013, 0.1181, 0.1296])
-    return float(np.interp(gap, gaps, angles))
+    """두 패드 사이 간격(m) -> 그리퍼 각도(rad)."""
+    s = np.clip((gap / 2 - PIN_X + PAD_X) / LINK_LEN, -0.63, 0.53)
+    return float(np.clip((np.arcsin(s) - LINK_0) / LINK_RATIO, -0.17, 1.74))
+
+
+def tip_ext(g: float) -> float:
+    """site 원점에서 패드 끝까지 거리 (m, 접근 방향)."""
+    return float(TIP_BASE + LINK_LEN * np.cos(LINK_0 + LINK_RATIO * g))
 
 
 def frame(approach, close) -> np.ndarray:
@@ -90,13 +108,14 @@ class Arm:
         self.qadr = np.array([int(model.joint(PREFIX + j).qposadr[0]) for j in JOINT_NAMES])
         self.dadr = np.array([int(model.joint(PREFIX + j).dofadr[0]) for j in JOINT_NAMES])
         self.act = np.array([model.actuator(PREFIX + j).id for j in JOINT_NAMES])
-        self.lo = np.array([MUJOCO_JOINT_RANGE[j][0] for j in JOINT_NAMES])
-        self.hi = np.array([MUJOCO_JOINT_RANGE[j][1] for j in JOINT_NAMES])
+        self.lo = np.array([ARM_RANGE[j][0] for j in JOINT_NAMES])
+        self.hi = np.array([ARM_RANGE[j][1] for j in JOINT_NAMES])
         self.jacp = np.zeros((3, model.nv))
         self.jacr = np.zeros((3, model.nv))
         root = model.body(PREFIX + "base").id
         self.robot_bodies = {b for b in range(model.nbody) if self._under(b, root)}
-        self.jaw_bodies = {model.body(PREFIX + "gripper").id, model.body(PREFIX + "moving_jaw_so101_v1").id}
+        self.link_adr = np.array([int(model.joint(PREFIX + j).qposadr[0]) for j in LINK_JOINTS])
+        self.jaw_bodies = {model.body(PREFIX + n).id for n in ("link_1", "finger_1", "link_2", "finger_2")}
         self.base_pos = None
 
     def _under(self, b: int, root: int) -> bool:
@@ -106,9 +125,14 @@ class Arm:
             b = self.model.body_parentid[b]
         return False
 
+    def set_q(self, d: mujoco.MjData, q: np.ndarray) -> None:
+        """관절 6개를 쓰고, 그리퍼 링크(equality 로 묶인 관절)도 같은 각도에 맞춘다."""
+        d.qpos[self.qadr] = q
+        d.qpos[self.link_adr] = LINK_RATIO * q[5]
+
     def fk(self, q: np.ndarray, data: mujoco.MjData | None = None) -> tuple[np.ndarray, np.ndarray]:
         d = data or self.data
-        d.qpos[self.qadr] = q
+        self.set_q(d, q)
         mujoco.mj_kinematics(self.model, d)
         return d.site_xpos[self.site].copy(), d.site_xmat[self.site].reshape(3, 3).copy()
 
@@ -124,12 +148,20 @@ class Arm:
         q = np.array(q0, float).copy()
         d = self.data
         ep, er = np.zeros(3), np.zeros(3)
+        best, stall = np.inf, 0
         for _ in range(iters):
             p, Rc = self.fk(q)
             ep = pos - p
             er = rot_err(Rc, R) if R is not None else np.zeros(3)
             if np.linalg.norm(ep) < tol and np.linalg.norm(er) < 10 * tol:
                 break
+            err = np.linalg.norm(ep) + rot_weight * np.linalg.norm(er)
+            if err < 0.995 * best:
+                best, stall = err, 0
+            else:
+                stall += 1
+                if stall > 8:  # 더 나아지지 않음 (안 닿는 자세)
+                    break
             mujoco.mj_comPos(self.model, d)
             mujoco.mj_jacSite(self.model, d, self.jacp, self.jacr, self.site)
             Jp, Jr = self.jacp[:, self.dadr[:5]], self.jacr[:, self.dadr[:5]]
